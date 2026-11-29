@@ -20,6 +20,7 @@ import {
   checkDatabase,
   checkMediaBucket,
   checkMediaDir,
+  checkOrganizacionesInstancia,
   checkWhatsApp,
   evaluateComposeEnv,
   evaluateEnv,
@@ -80,6 +81,7 @@ if (!env) {
   const bucket = await checkMediaBucket(process.env);
   section("Adjuntos", [await checkMediaDir(env.MEDIA_DIR), ...(bucket ? [bucket] : [])]);
   if (db.status === "ok") {
+    section("Organización", [await checkOrganizacionesInstancia()]);
     section("WhatsApp", await checkWhatsApp());
     await getSql()
       .end({ timeout: 1 })

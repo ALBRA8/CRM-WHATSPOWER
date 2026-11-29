@@ -53,6 +53,11 @@ pnpm build       # construcción de paquetes y de apps/web
 
 Infraestructura local (PostgreSQL 16 para desarrollo): `pnpm infra:up`.
 
+## Despliegue por cliente (`ALLOW_SIGNUP` y organización única)
+
+- En instalaciones por cliente (una instancia = un negocio), **`ALLOW_SIGNUP` debe permanecer en `false` (apagada)** tras el primer registro del propietario.
+- Si se habilita `ALLOW_SIGNUP=true` (o se crean organizaciones adicionales en la misma base de datos), la sesión web separa cada organización, pero **API v1 (`/api/v1/*`), `/api/bot/*` y OAuth del MCP** operan **únicamente sobre la organización principal** (la no-demo más antigua, `ORDER BY created_at, id` en `resolveInstanceOrg()`). Con más de una organización no-demo, el sistema registra un aviso en consola y `pnpm doctor` lo reporta como advertencia; las llaves de organizaciones secundarias reciben `401` en `/api/v1/*`.
+
 ## Documentación
 
 Toda la documentación del proyecto vive en [`CONTEXTO CRM/`](CONTEXTO%20CRM/README.md):

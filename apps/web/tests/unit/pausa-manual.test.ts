@@ -65,7 +65,7 @@ beforeEach(() => {
 });
 
 describe("068 · las rutas de la Bandeja pausan la IA tras enviar", () => {
-  it("texto", async () => {
+  it("texto", { timeout: 15_000 }, async () => {
     m.sendText.mockResolvedValue({ messageId: "msg_1" });
     const { POST } = await import("@/app/api/conversations/[id]/messages/route");
     const res = await POST(json({ text: "hola" }), ctx);

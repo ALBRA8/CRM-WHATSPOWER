@@ -3,8 +3,10 @@ import postgres from "postgres";
 import type { ZodIssue } from "zod";
 import { accesoPruebaActivo } from "@/lib/banderas";
 import { getDb, PG_CONNECTION_OPTIONS, schema } from "@/lib/db";
+import { contarOrganizacionesReales } from "@/lib/db/instancia";
 import { scoped } from "@/lib/db/tenant";
 import { envSchema, safeParseEnv, type Env } from "@/lib/env";
+import { resolveInstanceOrg } from "@/server/agents/bot/auth";
 import { leerConfigDespacho } from "@/server/agents/brains/config";
 import { GENERATED_SECRETS, PLACEHOLDER_PREFIX } from "@/server/platform/doctor/init-env";
 import { probeBucket, probeMediaDir } from "@/server/platform/media-dir";
@@ -604,6 +606,40 @@ export function checkAccesoPrueba(
     fix:
       "para exponer la instancia (BLOQUEANTE, CHECKLIST_PRODUCCION_PUENTE C8): " +
       `quita ${cual} del despliegue y cambia o borra la cuenta prueba@whatspower.test en la BD`,
+  };
+}
+
+/**
+ * Avisa si hay más de una organización no-demo en la BD: API v1, /api/bot/*
+ * y OAuth del MCP operan solo sobre la principal (más antigua).
+ */
+export async function checkOrganizacionesInstancia(): Promise<CheckResult> {
+  const label = "Organizaciones (instancia)";
+  const total = await contarOrganizacionesReales(getDb());
+  if (total === 0) {
+    return {
+      status: "ok",
+      label,
+      detail: "instancia virgen (0 organizaciones no-demo)",
+    };
+  }
+  const principal = await resolveInstanceOrg();
+  if (total === 1) {
+    return {
+      status: "ok",
+      label,
+      detail: `1 organización principal (${principal ?? "?"})`,
+    };
+  }
+  return {
+    status: "warn",
+    label,
+    detail:
+      `hay ${total} organizaciones no-demo en la BD: API v1, /api/bot/* y OAuth del MCP ` +
+      `operan SOLO sobre la más antigua (${principal ?? "?"})`,
+    fix:
+      "en instalaciones por cliente mantén ALLOW_SIGNUP=false tras el primer registro; " +
+      "para multi-organización en ChatX ver CONTEXTO CRM/00_MASTER/PENDIENTES.md",
   };
 }
 
