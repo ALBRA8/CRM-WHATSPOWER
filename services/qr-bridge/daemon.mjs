@@ -150,32 +150,45 @@ function firmaDeEntrada(body, timestamp, secreto) {
   return createHmac("sha256", secreto).update(`${body}${timestamp}`).digest("hex");
 }
 
+const FIRMAS_VISTAS = new Map(); // "${ts}:${sig}" → expiraMs
+
 function autorizado(req, body) {
   const ts = req.headers["x-timestamp"];
   const sig = req.headers["x-signature"];
   if (!ts || !sig) return false;
   const t = Number(ts);
   if (!Number.isFinite(t)) return false;
-  if (Math.abs(Math.floor(Date.now() / 1000) - t) > VENTANA) return false;
+  const ahoraMs = Date.now();
+  if (Math.abs(Math.floor(ahoraMs / 1000) - t) > VENTANA) return false;
   const esperada = firmaDeEntrada(body, t, SECRETO);
   const a = Buffer.from(esperada, "utf8");
   const b = Buffer.from(String(sig), "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
+
+  if (req.method === "POST") {
+    for (const [k, exp] of FIRMAS_VISTAS) {
+      if (exp <= ahoraMs) FIRMAS_VISTAS.delete(k);
+    }
+    const clave = `${req.method}:${req.url}:${t}:${String(sig)}`;
+    if (FIRMAS_VISTAS.has(clave)) return false;
+    FIRMAS_VISTAS.set(clave, ahoraMs + VENTANA * 1000);
+  }
+  return true;
 }
 
 async function firmarYPostear(url, payload) {
   if (!url) return false;
   const body = JSON.stringify(payload);
-  const ts = Math.floor(Date.now() / 1000);
   for (const espera of [0, 1000, 5000, 15000]) {
     if (espera) await new Promise((r) => setTimeout(r, espera));
+    const tsIntento = Math.floor(Date.now() / 1000);
     try {
       const res = await fetch(url, {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "x-timestamp": String(Math.floor(Date.now() / 1000)),
-          "x-signature": firmaDeEntrada(body, Math.floor(Date.now() / 1000), WEBHOOK_SECRETO),
+          "x-timestamp": String(tsIntento),
+          "x-signature": firmaDeEntrada(body, tsIntento, WEBHOOK_SECRETO),
         },
         body,
         signal: AbortSignal.timeout(15_000),
@@ -485,6 +498,11 @@ async function conectarSesion(orgId, { manual = false } = {}) {
           s.pushName = null;
           s.lastError = "La sesión se cerró desde el teléfono: conecta de nuevo.";
           log(`sesión ${orgId} cerrada (${code}); credenciales borradas`);
+          void firmarYPostear(WEBHOOK_URL, {
+            orgId,
+            event: "logged_out",
+            value: { metadata: {}, messages: [], statuses: [] },
+          });
           return;
         }
         // Cualquier otra caída (red, 428, 515): reintento con la sesión guardada.

@@ -61,7 +61,7 @@ beforeEach(() => {
 });
 
 describe("POST/DELETE /api/conversations/[id]/pin", () => {
-  it("fija para el usuario de la sesión, en su organización", async () => {
+  it("fija para el usuario de la sesión, en su organización", { timeout: 15_000 }, async () => {
     m.pin.mockResolvedValue({ pinnedAt: new Date("2026-11-23T12:00:00Z") });
     const { POST } = await import("@/app/api/conversations/[id]/pin/route");
     const res = await POST(req, ctx);

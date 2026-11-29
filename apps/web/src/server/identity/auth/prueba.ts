@@ -1,8 +1,10 @@
 import { eq } from "drizzle-orm";
 import { getAuth, runInternalSignup } from "@/lib/auth";
-import { accesoPruebaActivo, parseBandera } from "@/lib/banderas";
+import { accesoPruebaActivo, parseBandera, PRUEBA_EMAIL } from "@/lib/banderas";
 import { getDb, schema } from "@/lib/db";
 import { contarOrganizacionesReales } from "@/lib/db/instancia";
+
+export { PRUEBA_EMAIL };
 
 /**
  * Acceso de PRUEBA sin registro (D-033, sustituye el acceso a organización
@@ -50,7 +52,6 @@ export function pruebaDisabledResponse(): Response {
   return new Response(null, { status: 404 });
 }
 
-export const PRUEBA_EMAIL = "prueba@whatspower.test";
 /** Nombre del usuario de prueba: la organización queda «Negocio de Prueba». */
 export const PRUEBA_NAME = "Prueba";
 

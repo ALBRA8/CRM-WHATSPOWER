@@ -16,7 +16,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { VERSIONES, BAILEYS_VERSION, QRCODE_VERSION } from "./lib/versiones.mjs";
@@ -29,10 +29,14 @@ console.log(`[qr-bridge] Versiones EXACTAS fijadas: baileys ${BAILEYS_VERSION}, 
 if (existsSync(join(VENDOR, "node_modules"))) {
   rmSync(join(VENDOR, "node_modules"), { recursive: true, force: true });
 }
+mkdirSync(VENDOR, { recursive: true });
+writeFileSync(join(VENDOR, "package.json"), '{"name":"qr-bridge-vendor","private":true}\n');
 
 const DEPS = [VERSIONES.baileys, VERSIONES.qrcode];
-execFileSync("npm", ["install", "--prefix", VENDOR, "--no-audit", "--no-fund", ...DEPS], {
+execFileSync("npm", ["install", "--no-audit", "--no-fund", ...DEPS], {
+  cwd: VENDOR,
   stdio: "inherit",
+  shell: process.platform === "win32",
 });
 
 // Verificación del pin AL TERMINAR: lo que quedó instalado tiene que ser la

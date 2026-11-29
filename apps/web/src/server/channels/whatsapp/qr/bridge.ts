@@ -66,6 +66,35 @@ export function firmaValida(
   return timingSafeEqual(a, b);
 }
 
+const globalForReplay = globalThis as unknown as {
+  __whatspowerQrReplay?: Map<string, number>;
+};
+
+/**
+ * Valida la firma HMAC y consume el par (timestamp, signature) una sola vez
+ * dentro de la ventana de ±300 s para bloquear replays.
+ */
+export function consumirFirma(
+  rawBody: string,
+  timestampHeader: string | null,
+  signatureHeader: string | null,
+  secret: string
+): boolean {
+  if (!firmaValida(rawBody, timestampHeader, signatureHeader, secret)) return false;
+  if (!globalForReplay.__whatspowerQrReplay) {
+    globalForReplay.__whatspowerQrReplay = new Map<string, number>();
+  }
+  const vistas = globalForReplay.__whatspowerQrReplay;
+  const ahoraMs = Date.now();
+  for (const [k, exp] of vistas) {
+    if (exp <= ahoraMs) vistas.delete(k);
+  }
+  const clave = `${timestampHeader}:${signatureHeader}`;
+  if (vistas.has(clave)) return false;
+  vistas.set(clave, ahoraMs + VENTANA_SEGUNDOS * 1000);
+  return true;
+}
+
 /* ---------- Estado del puente ---------- */
 
 /** El estado vivo de una sesión del puente, tal cual lo reporta. */

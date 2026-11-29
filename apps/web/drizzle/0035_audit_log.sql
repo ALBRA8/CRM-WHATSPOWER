@@ -31,6 +31,12 @@ DECLARE
   v_prev text;
   v_row  text;
 BEGIN
+  -- Serializa inserciones concurrentes de la misma organización para que la
+  -- cadena prev_hash -> hash nunca se bifurque (sin contención entre tenants).
+  -- Re-asigna NEW.id tras el lock para que el orden de id coincida con el de commit.
+  PERFORM pg_advisory_xact_lock(hashtext('audit_log:' || NEW.organization_id));
+  NEW.id := nextval('audit_log_id_seq');
+
   SELECT hash INTO v_prev
     FROM audit_log
    WHERE organization_id = NEW.organization_id

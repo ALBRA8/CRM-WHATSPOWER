@@ -7,6 +7,8 @@
  * así ninguna frontera entre dominios se abre por un parser de 6 líneas.
  */
 
+export const PRUEBA_EMAIL = "prueba@whatspower.test";
+
 const ON_VALUES = new Set(["on", "1", "true", "si", "sí", "yes"]);
 
 /** true para cualquier forma razonable de escribir "encendida". */

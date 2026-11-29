@@ -18,7 +18,7 @@ import {
 import { registrarReaccionWhatsApp } from "@/server/conversations/inbox/reacciones";
 import { registrarEdicionWhatsApp } from "@/server/conversations/inbox/ediciones";
 import { anuncioDeWhatsapp } from "@/server/attribution/referral";
-import { getQrConnectionByOrg, saveQrConnection } from "./credentials";
+import { getQrConnectionByOrg, markQrReconnectRequired, saveQrConnection } from "./credentials";
 import type { EstadoPuente } from "./bridge";
 
 /**
@@ -43,6 +43,7 @@ import type { EstadoPuente } from "./bridge";
 /** El cuerpo que el puente entrega en POST /api/webhooks/wa-qr. */
 export type EntregaQr = {
   orgId: string;
+  event?: "logged_out";
   /** El `value` con la forma del webhook de Meta. */
   value: WebhookValue;
 };
@@ -114,6 +115,11 @@ export async function processQrEntrega(entrega: EntregaQr): Promise<void> {
     console.warn(
       `[qr-webhook] evento para organización sin conexión QR (${orgId}): descartado`
     );
+    return;
+  }
+
+  if (entrega.event === "logged_out") {
+    await markQrReconnectRequired(orgId).catch(() => {});
     return;
   }
 

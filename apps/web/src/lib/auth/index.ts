@@ -3,6 +3,7 @@ import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { organization } from "better-auth/plugins";
+import { accesoPruebaActivo, PRUEBA_EMAIL } from "@/lib/banderas";
 import { getDb, schema } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { AUTH_RATE_LIMIT, checkRateLimit, clientIp } from "@/lib/rate-limit";
@@ -81,6 +82,18 @@ function createAuth() {
             throw new APIError("FORBIDDEN", {
               message:
                 "El registro está cerrado: esta instancia ya tiene su organización",
+            });
+          }
+        }
+        // C8: con el acceso de prueba apagado, bloquear login con la cuenta
+        // fija aunque el operador haya olvidado borrarla o cambiarle el correo.
+        if (ctx.path === "/sign-in/email" && !accesoPruebaActivo(process.env).activa) {
+          const email = String((ctx.body as { email?: unknown } | undefined)?.email ?? "")
+            .trim()
+            .toLowerCase();
+          if (email === PRUEBA_EMAIL) {
+            throw new APIError("FORBIDDEN", {
+              message: "El acceso de prueba está desactivado",
             });
           }
         }

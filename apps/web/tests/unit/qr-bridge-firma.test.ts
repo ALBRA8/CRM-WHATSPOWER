@@ -73,4 +73,15 @@ describe("firma del puente QR", () => {
       secret: "secreto-compartido-del-puente-qr",
     });
   });
+
+  it("consumirFirma rechaza un replay con el mismo timestamp y firma dentro de la ventana", async () => {
+    const { consumirFirma, firmarCuerpo } = await import(
+      "@/server/channels/whatsapp/qr/bridge"
+    );
+    const body = JSON.stringify({ orgId: "org_replay", value: {} });
+    const ts = Math.floor(Date.now() / 1000);
+    const sig = firmarCuerpo(body, ts, "secreto-compartido-del-puente-qr");
+    expect(consumirFirma(body, String(ts), sig, "secreto-compartido-del-puente-qr")).toBe(true);
+    expect(consumirFirma(body, String(ts), sig, "secreto-compartido-del-puente-qr")).toBe(false);
+  });
 });

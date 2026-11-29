@@ -1,4 +1,4 @@
-import { firmaValida, puenteQrConfig } from "@/server/channels/whatsapp/qr/bridge";
+import { consumirFirma, puenteQrConfig } from "@/server/channels/whatsapp/qr/bridge";
 import { recibirEvento } from "@/server/channels/webhooks/recibir";
 
 /**
@@ -27,7 +27,7 @@ export async function POST(req: Request) {
   if (!cfg) return new Response(null, { status: 404 });
 
   const rawBody = await req.text();
-  if (!firmaValida(rawBody, req.headers.get("x-timestamp"), req.headers.get("x-signature"), cfg.secret)) {
+  if (!consumirFirma(rawBody, req.headers.get("x-timestamp"), req.headers.get("x-signature"), cfg.secret)) {
     return new Response(null, { status: 401 });
   }
 
