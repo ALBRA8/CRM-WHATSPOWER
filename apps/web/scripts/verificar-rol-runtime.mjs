@@ -4,8 +4,20 @@
  *
  * Uso:
  *   DATABASE_URL=postgresql://owner@host/db \
- *   RUNTIME_ROLE_PASSWORD='<contraseña de whatspower_runtime>' \
  *   node scripts/verificar-rol-runtime.mjs
+ *
+ *   Opcional: RUNTIME_ROLE_PASSWORD='<la contraseña REAL del rol>' para
+ *   verificar con el MISMO rol LOGIN que usa el despliegue (jamás se cambia:
+ *   si la contraseña no es esa, la verificación falla con 28P01 y el clúster
+ *   queda intacto).
+ *
+ * PENDIENTE 4 — el verificador NO sobrescribe la contraseña del rol del
+ * clúster (antes hacía ALTER ROLE ... PASSWORD y dejaba el rol del
+ * despliegue con la contraseña de dev). Con la contraseña real no se hace
+ * NADA sobre el rol. Sin ella, la parte de conexión (R3-R7) corre con un rol
+ * de verificación EFÍMERO (miembro de app_runtime, mismo vallado RLS, NOSUPER-
+ * USER/...) que se borra al terminar: las propiedades del rol real
+ * (whatspower_runtime) se comprueban igual por catálogo (R1/R1b/R2).
  *
  * Qué demuestra (contra un clon TEMPLATE de la base migrada, igual que la
  * batería multi-tenant, para no tocar la base del despliegue):
@@ -29,6 +41,7 @@
  * Salida: detalle por caso + resumen JSON; exit 1 si algún caso falla.
  */
 import postgres from "postgres";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -53,7 +66,17 @@ const u = new URL(BASE_URL);
 const BASE_DB = (u.pathname || "/whatspower").replace(/^\//, "") || "whatspower";
 const CLONE_DB = `${BASE_DB}_f5_runtime`;
 
-const RUNTIME_PASSWORD = process.env.RUNTIME_ROLE_PASSWORD ?? "whatspower_runtime_dev";
+/**
+ * PENDIENTE 4 — JAMÁS se sobrescribe la contraseña del rol del clúster. Si el
+ * operador trae RUNTIME_ROLE_PASSWORD se usa para CONECTAR con
+ * whatspower_runtime (sin tocarlo); si no, la conexión de verificación corre
+ * con un rol efímero que se crea y se borra en esta corrida.
+ */
+const CON_PASSWORD_REAL = Boolean(process.env.RUNTIME_ROLE_PASSWORD);
+const ROL_VERIFICACION = CON_PASSWORD_REAL
+  ? "whatspower_runtime"
+  : `wsp_verif_${randomBytes(4).toString("hex")}`;
+const PASSWORD_VERIFICACION = process.env.RUNTIME_ROLE_PASSWORD ?? randomBytes(24).toString("hex");
 
 const results = [];
 function caso(name, ok, detail = "") {
@@ -93,9 +116,21 @@ async function main() {
   }
   caso("R0b infra SQL aplicado (001/002/003/004/005)", true);
 
-  // Contraseña del rol (el operador la fija fuera del repo; aquí es dev).
-  await admin.unsafe(`ALTER ROLE whatspower_runtime PASSWORD '${RUNTIME_PASSWORD.replaceAll("'", "''")}'`);
-
+  // ---------- rol de conexión para la verificación (sin mutar el clúster) ----------
+  if (CON_PASSWORD_REAL) {
+    caso("R0c conexión de verificación", true, "con el rol real whatspower_runtime y la contraseña del operador (sin ALTER ROLE)");
+  } else {
+    // Rol EFÍMERO: mismas propiedades que exige 005 para el runtime (miembro
+    // de app_runtime, nada de administración) y vida SOLO de esta corrida.
+    await admin.unsafe(
+      `CREATE ROLE "${ROL_VERIFICACION}" LOGIN PASSWORD '${PASSWORD_VERIFICACION.replaceAll("'", "''")}' IN ROLE app_runtime`
+    );
+    await admin.unsafe(
+      `ALTER ROLE "${ROL_VERIFICACION}" NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`
+    );
+    caso("R0c rol de verificación efímero creado", true, `${ROL_VERIFICACION} (miembro de app_runtime; se borra al terminar)`);
+    caso("R0c2 la contraseña de whatspower_runtime NO se toca", true, "sin ALTER ROLE en toda la corrida");
+  }
   // ---------- 2. siembra de una organización de prueba (dueño) ----------
   const ORG = "org_f5_rt";
   const ORG_OTRA = "org_f5_otra";
@@ -105,13 +140,13 @@ async function main() {
              VALUES ('ct_rt_a', ${ORG}, 'wa:rt-a', 'Contacto runtime A'),
                     ('ct_rt_b', ${ORG_OTRA}, 'wa:rt-b', 'Contacto runtime B (otra org)')`;
   });
-  caso("R0c siembra de 2 organizaciones", true);
+  caso("R0d siembra de 2 organizaciones", true);
 
-  // ---------- 3. conexión REAL como whatspower_runtime ----------
+  // ---------- 3. conexión REAL con privilegios de runtime ----------
   const rtUrl = new URL(cloneUrl.toString());
-  if (rtUrl.password !== "" || rtUrl.username !== "whatspower_runtime") {
-    rtUrl.username = "whatspower_runtime";
-    rtUrl.password = RUNTIME_PASSWORD;
+  if (rtUrl.username !== ROL_VERIFICACION || rtUrl.password !== PASSWORD_VERIFICACION) {
+    rtUrl.username = ROL_VERIFICACION;
+    rtUrl.password = PASSWORD_VERIFICACION;
   }
   const rt = postgres(rtUrl.toString(), { max: 1, connect_timeout: 10, onnotice: () => {} });
 
@@ -226,12 +261,25 @@ async function main() {
 
   await rt.unsafe(`RESET app.current_org`);
 
+  // ---------- limpieza del rol efímero (PENDIENTE 4: el clúster queda igual que al empezar) ----------
+  await rt.end({ timeout: 1 });
+  rtClosed = true;
+  if (!CON_PASSWORD_REAL) {
+    await admin.unsafe(
+      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = '${ROL_VERIFICACION}'`
+    );
+    await admin.unsafe(`DROP ROLE IF EXISTS "${ROL_VERIFICACION}"`);
+    caso("R8 rol de verificación efímero borrado", true, "el clúster queda EXACTAMENTE como al empezar (ni contraseñas ni roles nuevos)");
+  }
+
   // ---------- resumen ----------
   const pasados = results.filter((r) => r.ok).length;
   const fallados = results.filter((r) => !r.ok);
   const resumen = {
     base: `${u.host}/${CLONE_DB}`,
-    rol_runtime: "whatspower_runtime (LOGIN, miembro de app_runtime, NOSUPERUSER/NOCREATEDB/NOCREATEROLE/NOREPLICATION/NOBYPASSRLS)",
+    rol_runtime: CON_PASSWORD_REAL
+      ? "whatspower_runtime (LOGIN, miembro de app_runtime, NOSUPERUSER/NOCREATEDB/NOCREATEROLE/NOREPLICATION/NOBYPASSRLS) — verificado con la contraseña del operador, SIN tocar el rol"
+      : "whatspower_runtime (LOGIN, miembro de app_runtime, NOSUPERUSER/NOCREATEDB/NOCREATEROLE/NOREPLICATION/NOBYPASSRLS) — catálogo; conexión con rol efímero equivalente, SIN tocar la contraseña",
     casos: results.length,
     pasados,
     fallidos: fallados.length,
@@ -241,11 +289,12 @@ async function main() {
   console.log("\n== RESUMEN ==");
   console.log(JSON.stringify(resumen, null, 2));
   await bd.end({ timeout: 1 });
-  await rt.end({ timeout: 1 });
+  if (!rtClosed) await rt.end({ timeout: 1 }).catch(() => {});
   await admin.end({ timeout: 1 });
   if (fallados.length > 0) process.exit(1);
 }
 
+let rtClosed = false;
 main().catch((e) => {
   console.error("VERIFICACION_ERROR:", e);
   process.exit(1);
