@@ -16,10 +16,20 @@
  *     de ruta en apps/web (el contrato versionado se respeta).
  *  6. Los servicios satélite consumen @whatspower/contracts (no duplican contratos).
  *  7. El conteo de rutas API del núcleo sigue siendo el congelado (145).
+ *
+ * PORTABILIDAD (pendiente 3): este vigía corre igual en Windows que en Linux.
+ * Todo lo que sale de `join`/`relative` se normaliza a «/» antes de comparar
+ * (en Windows `relative` devuelve «\» y las aserciones de rutas no pegaban),
+ * la resolución de imports relativos usa `dirname` (el recorte con regex
+ * `/[^/]+$` no partía la ruta con separador «\»: TODOS los imports relativos
+ * se perdían y el grafo salía cojo), y `walk` ordena por nombre para que el
+ * DFS de ciclos sea DETERMINISTA: el número de ciclos congelados (1 en
+ * RUNTIME, 2 en FUENTE) no depende del orden en que readdir entregue los
+ * ficheros (NTFS y ext4 no ordenan igual).
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 
 const WEB_ROOT = join(import.meta.dirname, "..", "..");
 const REPO_ROOT = join(WEB_ROOT, "..", "..");
@@ -37,7 +47,9 @@ const STUBS = ["audit", "billing", "campaigns", "automation"] as const;
 const EXTS = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"];
 
 function walk(dir: string, out: string[] = []): string[] {
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
+  // Orden determinista: el DFS de ciclos y el grafo no deben depender del
+  // orden de readdir (NTFS entrega ordenado, ext4 no).
+  for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
     const p = join(dir, e.name);
     if (e.isDirectory()) walk(p, out);
     else if (/\.(ts|tsx)$/.test(e.name)) out.push(p);
@@ -45,10 +57,15 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+/** `a/b/c` SIEMPRE con «/», venga de `join`/`relative` con «\» (Windows) o «/». */
+function rel(p: string): string {
+  return relative(SERVER, p).split(sep).join("/");
+}
+
 function resolveImport(spec: string, fromFile: string): string | null {
   let target: string;
   if (spec.startsWith("@/")) target = join(WEB_ROOT, "src", spec.slice(2));
-  else if (spec.startsWith(".")) target = join(fromFile.replace(/\/[^/]+$/, ""), spec);
+  else if (spec.startsWith(".")) target = join(dirname(fromFile), spec);
   else return null;
   for (const ext of EXTS) {
     const cand = target + ext;
@@ -249,7 +266,7 @@ describe("fronteras: ciclos de import entre archivos", () => {
   it("en RUNTIME (imports reales) el único ciclo es el heredado de VOCERO en conversations/inbox (documentado, pendiente de refactor futuro)", () => {
     expect(ciclosValor.length).toBe(1);
     const ciclo = ciclosValor[0] ?? [];
-    const rutas = ciclo.map((f) => relative(SERVER, f)).join(" -> ");
+    const rutas = ciclo.map((f) => rel(f)).join(" -> ");
     expect(rutas).toContain("conversations/inbox");
     // la cadena exacta conocida: ingest -> reacciones -> send -> ingest
     expect(rutas).toContain("ingest.ts");
@@ -259,8 +276,8 @@ describe("fronteras: ciclos de import entre archivos", () => {
 
   it("en FUENTE existe además un ciclo benigno de solo-tipos en integrations/mcp (se borra en runtime)", () => {
     expect(ciclosFuente.length).toBe(2);
-    const extra = ciclosFuente.find((c) => c.length > 0 && !relative(SERVER, c[0] ?? "").startsWith("conversations/inbox"));
-    expect(extra && relative(SERVER, extra[0] ?? "")).toContain("integrations/mcp");
+    const extra = ciclosFuente.find((c) => c.length > 0 && !rel(c[0] ?? "").startsWith("conversations/inbox"));
+    expect(extra && rel(extra[0] ?? "")).toContain("integrations/mcp");
   });
 });
 
