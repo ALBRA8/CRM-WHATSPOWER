@@ -21,6 +21,17 @@
  * (en el CRM: POST /api/webhooks/wa-qr). Así la ingesta del CRM es la misma
  * para las dos modalidades de conexión.
  *
+ * SEGURIDAD (pendientes 6/7/8/9):
+ *   - Escucha SOLO en 127.0.0.1 por defecto (QR_BRIDGE_HOST para cambiarlo).
+ *   - orgId validado con /^[A-Za-z0-9_-]{1,64}$/ antes de tocar disco (400 si
+ *     no; ningún rmSync sale de SESSIONS_DIR — lib/orgid.mjs).
+ *   - Las sesiones se guardan CIFRADAS (AES-256-GCM con QR_SESSIONS_KEY,
+ *     OBLIGATORIA) en un único session.enc por org; directorio 0700, archivo
+ *     0600 (lib/sesiones.mjs). Nunca creds.json en claro.
+ *   - Envío con límites por organización (por minuto y por día), jitter y
+ *     ventana de 24 h (lib/limites.mjs): fuera de ventana → 403, sin cupo →
+ *     429. Sin plantillas por QR y sin contacto en frío.
+ *
  * LICENCIA — LÉELO: este servicio usa Baileys (libsignal, GPL-3.0) y por eso
  * está CONFINADO y EXCLUIDO del producto: no es dependencia de apps/web ni de
  * ningún package.json del monorepo. Las dependencias se descargan a demanda
@@ -29,26 +40,42 @@
  * nada del CRM cambia: la superficie «Conectar por QR» responde 404.
  *
  * Variables de entorno (ver README.md):
+ *   QR_BRIDGE_HOST       (default 127.0.0.1 — pendiente 6)
  *   QR_BRIDGE_PORT       (default 3002)
  *   QR_BRIDGE_SECRET     (obligatoria — la firma de la API)
+ *   QR_SESSIONS_KEY      (obligatoria — la clave AES-256-GCM de las sesiones)
  *   QR_WEBHOOK_URL       (obligatoria para el inbound — la URL del CRM)
  *   QR_WEBHOOK_SECRET    (default = QR_BRIDGE_SECRET)
  *   QR_SESSIONS_DIR      (default ./sessions)
  *   QR_MEDIA_MAX_MB      (default 25)
+ *   QR_SEND_MAX_PER_MINUTE / QR_SEND_MAX_PER_DAY / QR_SEND_JITTER_MS
  *   QR_LOG               (default todo; "quiet" para menos ruido)
  */
 
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { ErrorOrgInvalido, rutaSesion, validarOrgId } from "./lib/orgid.mjs";
+import {
+  LimitadorPorOrg,
+  Ventana24h,
+  calcularJitter,
+  dormir,
+  limitesDeEntorno,
+} from "./lib/limites.mjs";
+import { cargarClaveSesiones, crearAuthStateCifrado } from "./lib/sesiones.mjs";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const VENDOR = join(AQUI, "vendor");
 
 /* ---------- Configuración ---------- */
 
+// Pendiente 6 — escucha en loopback por defecto: el puente habla solo con el
+// CRM en la misma máquina/red interna; exponerlo a todas las interfaces es
+// una decisión explícita del operador (QR_BRIDGE_HOST).
+const HOST = (process.env.QR_BRIDGE_HOST || "127.0.0.1").trim();
 const PORT = Number(process.env.QR_BRIDGE_PORT || 3002);
 const SECRETO = (process.env.QR_BRIDGE_SECRET || "").trim();
 const WEBHOOK_URL = (process.env.QR_WEBHOOK_URL || "").trim();
@@ -57,6 +84,7 @@ const SESSIONS_DIR = resolve(process.env.QR_SESSIONS_DIR || join(AQUI, "sessions
 const MEDIA_MAX_BYTES = Number(process.env.QR_MEDIA_MAX_MB || 25) * 1024 * 1024;
 const VENTANA = 300;
 const QUIET = process.env.QR_LOG === "quiet";
+const LIMITES = limitesDeEntorno(process.env);
 
 function log(...args) {
   if (!QUIET) console.log(new Date().toISOString(), "[qr-bridge]", ...args);
@@ -66,6 +94,16 @@ if (!SECRETO || SECRETO.length < 16) {
   console.error(
     "[qr-bridge] QR_BRIDGE_SECRET falta o es demasiado corta (mínimo 16 caracteres)."
   );
+  process.exit(1);
+}
+
+// Pendiente 8 — la clave de cifrado de sesiones es OBLIGATORIA: sin ella no
+// hay sesiones cifradas en reposo y el puente se niega a arrancar.
+let CLAVE_SESIONES;
+try {
+  CLAVE_SESIONES = cargarClaveSesiones(process.env.QR_SESSIONS_KEY);
+} catch (err) {
+  console.error(`[qr-bridge] ${err.message}`);
   process.exit(1);
 }
 
@@ -180,11 +218,23 @@ function snapshot(s) {
 const { baileys, qrcode } = await cargarBaileys();
 const {
   default: makeWASocket,
-  useMultiFileAuthState,
+  initAuthCreds,
+  BufferJSON,
   fetchLatestBaileysVersion,
   downloadMediaMessage,
   DisconnectReason,
 } = baileys;
+
+// Pendiente 8 — lo que el auth state cifrado necesita del módulo de Baileys.
+// Si una versión futura los renombra, el puente falla AQUÍ con el motivo y
+// no a mitad de sesión.
+if (typeof initAuthCreds !== "function" || !BufferJSON) {
+  console.error(
+    "[qr-bridge] la versión de Baileys en vendor/ no exporta initAuthCreds/BufferJSON: " +
+      "revisa el pin de lib/versiones.mjs y reinstala con install.mjs"
+  );
+  process.exit(1);
+}
 
 const ESTADOS = {
   1: "sent",
@@ -192,6 +242,20 @@ const ESTADOS = {
   3: "read",
   4: "read",
 };
+
+/* ---------- Límites y ventanas (pendiente 9) ---------- */
+
+const LIMITADOR = new LimitadorPorOrg({ porMinuto: LIMITES.porMinuto, porDia: LIMITES.porDia });
+const VENTANAS = new Map(); // orgId → Ventana24h (registro persistente por org)
+
+function ventanaDe(orgId) {
+  let v = VENTANAS.get(orgId);
+  if (!v) {
+    v = new Ventana24h({ archivo: join(rutaSesion(SESSIONS_DIR, orgId), "ventanas.json") });
+    VENTANAS.set(orgId, v);
+  }
+  return v;
+}
 
 function digitsDeJid(jid) {
   const base = String(jid || "").split("@")[0] || "";
@@ -354,19 +418,29 @@ async function mensajeAMeta(sock, msg, propio) {
 
 /** Arranca (o reanuda) la sesión de una organización. */
 async function conectarSesion(orgId, { manual = false } = {}) {
-  const s = estadoDe(orgId);
+  const v = validarOrgId(orgId);
+  if (!v) throw new ErrorOrgInvalido(orgId);
+  const s = estadoDe(v);
   if (s.sock && s.state !== "disconnected") {
     // Ya hay un socket vivo o en curso: solo reporta su estado.
-    if (manual) log(`sesión de ${orgId} ya está en estado ${s.state}`);
+    if (manual) log(`sesión de ${v} ya está en estado ${s.state}`);
     return;
   }
 
   s.lastError = null;
   s.state = "connecting";
-  const dir = join(SESSIONS_DIR, orgId);
-  mkdirSync(dir, { recursive: true });
+  // Pendiente 7 — rutaSesion valida y confina; jamás sale de SESSIONS_DIR.
+  const dir = rutaSesion(SESSIONS_DIR, v);
+  // Pendiente 8 — el directorio de sesiones SOLO lo lee su dueño (0700); si
+  // existía con permisos laxos (o el FS se los cambió), se re-fuerza aquí.
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    chmodSync(dir, 0o700);
+  } catch {}
 
-  const { state, saveCreds } = await useMultiFileAuthState(dir);
+  // Pendiente 8 — auth state CIFRADO: creds y claves viven en session.enc
+  // (AES-256-GCM con QR_SESSIONS_KEY, archivo a 0600). Nada en claro.
+  const { state, saveCreds } = crearAuthStateCifrado(dir, CLAVE_SESIONES, { initAuthCreds, BufferJSON });
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
 
   const sock = makeWASocket({
@@ -445,6 +519,11 @@ async function conectarSesion(orgId, { manual = false } = {}) {
       if (m.key.fromMe === true) propios.push(meta);
       else {
         entrantes.push(meta);
+        // Pendiente 9 — un mensaje ENTRANTE abre (o refresca) la ventana de
+        // 24 h de ese contacto para esta org: es lo que habilita responder.
+        try {
+          ventanaDe(orgId).registrarEntrada(meta.from);
+        } catch {}
         const nombre = m.pushName || null;
         if (nombre) contacts.push({ wa_id: meta.from, profile: { name: nombre } });
       }
@@ -484,7 +563,9 @@ async function conectarSesion(orgId, { manual = false } = {}) {
 
 /** Cierra la sesión y borra sus credenciales. */
 async function desconectarSesion(orgId) {
-  const s = SESIONES.get(orgId);
+  const v = validarOrgId(orgId);
+  if (!v) throw new ErrorOrgInvalido(orgId);
+  const s = SESIONES.get(v);
   if (!s) return;
   s.cerrando = true;
   try {
@@ -503,9 +584,11 @@ async function desconectarSesion(orgId) {
   s.phone = null;
   s.pushName = null;
   s.lastError = null;
-  rmSync(join(SESSIONS_DIR, orgId), { recursive: true, force: true });
-  SESIONES.delete(orgId);
-  log(`sesión ${orgId} desconectada y borrada`);
+  // Pendiente 7 — rutaSesion confina el borrado dentro de SESSIONS_DIR.
+  rmSync(rutaSesion(SESSIONS_DIR, v), { recursive: true, force: true });
+  VENTANAS.delete(v);
+  SESIONES.delete(v);
+  log(`sesión ${v} desconectada y borrada`);
 }
 
 /* ---------- Envío ---------- */
@@ -518,12 +601,45 @@ function stubCita(jid, quotedId) {
 }
 
 async function enviar(orgId, body) {
-  const s = SESIONES.get(orgId);
+  const v = validarOrgId(orgId);
+  if (!v) throw new ErrorOrgInvalido(orgId);
+  const s = SESIONES.get(v);
   if (!s || s.state !== "connected" || !s.sock) {
     return { error: "La sesión no está conectada: genera el QR y escanéalo." };
   }
   const to = String(body.to || "").replace(/\D/g, "");
   if (!to) return { error: "El destinatario no tiene teléfono utilizable." };
+
+  // Pendiente 9 — VENTANA DE 24 H: sin último mensaje entrante del contacto
+  // dentro de las últimas 24 h, NO se envía (sin plantillas por QR y sin
+  // contacto en frío). Fail-closed: sin registro → cerrada.
+  const estadoVentana = ventanaDe(v).dentroDeVentana(to);
+  if (!estadoVentana.abierta) {
+    return {
+      http: 403,
+      error:
+        "Fuera de la ventana de 24 h: por el puente QR no hay plantillas ni contacto en frío. " +
+        "El contacto tiene que escribir (o haber escrito hace menos de 24 h) para poder enviarle por aquí.",
+    };
+  }
+
+  // Pendiente 9 — límites por organización (minuto/día) con reintento.
+  const cupo = LIMITADOR.consumir(v);
+  if (!cupo.ok) {
+    return {
+      http: 429,
+      error:
+        cupo.motivo === "minuto"
+          ? `Límite por minuto alcanzado (${LIMITES.porMinuto}/min) para esta organización; reintenta en ${Math.ceil(cupo.reintentoEnMs / 1000)} s.`
+          : `Límite por día alcanzado (${LIMITES.porDia}/día) para esta organización; reintenta en ${Math.ceil(cupo.reintentoEnMs / 3600000)} h.`,
+    };
+  }
+
+  // Pendiente 9 — jitter: la ráfaga sale espaciada (base ±50%), no en el
+  // mismo milisegundo. Con QR_SEND_JITTER_MS=0 se apaga a propósito.
+  const espera = calcularJitter(LIMITES.jitterMs);
+  if (espera > 0) await dormir(espera);
+
   const jid = `${to}@s.whatsapp.net`;
   const opts = {};
   if (body.replyToWaMessageId) opts.quoted = stubCita(jid, body.replyToWaMessageId);
@@ -584,12 +700,17 @@ const servidor = {
     if (ruta === "/v1/status" && req.method === "GET") {
       const orgId = url.searchParams.get("orgId");
       if (!orgId) return { status: 422, json: { error: "Falta orgId" } };
-      // Reanudación perezosa: si hay sesión guardada en disco y ningún socket
-      // vivo (el puente se reinició, por ejemplo), la sesión se reanuda sola
-      // al preguntar. Sin esto el CRM la marcaría como caída por error.
+      // Pendiente 7 — validación ANTES de cualquier uso de disco (400).
+      if (!validarOrgId(orgId)) {
+        return { status: 400, json: { error: "orgId inválido" } };
+      }
+      // Reanudación perezosa: si hay sesión guardada (CIFRADA) en disco y
+      // ningún socket vivo (el puente se reinició, por ejemplo), la sesión se
+      // reanuda sola al preguntar. Sin esto el CRM la marcaría como caída por
+      // error.
       const s = estadoDe(orgId);
       if (!s.sock && !s.qr && s.state === "disconnected" && !s.cerrando) {
-        if (existsSync(join(SESSIONS_DIR, orgId, "creds.json"))) {
+        if (existsSync(join(rutaSesion(SESSIONS_DIR, orgId), "session.enc"))) {
           s.state = "connecting";
           conectarSesion(orgId).catch((err) => {
             const roto = estadoDe(orgId);
@@ -614,6 +735,10 @@ const servidor = {
     if (ruta === "/v1/connect" && req.method === "POST") {
       const orgId = payload.orgId;
       if (!orgId) return { status: 422, json: { error: "Falta orgId" } };
+      // Pendiente 7 — validación antes de tocar disco (400).
+      if (!validarOrgId(orgId)) {
+        return { status: 400, json: { error: "orgId inválido" } };
+      }
       conectarSesion(orgId, { manual: true }).catch((err) => {
         const s = estadoDe(orgId);
         s.state = "disconnected";
@@ -626,6 +751,9 @@ const servidor = {
     if (ruta === "/v1/disconnect" && req.method === "POST") {
       const orgId = payload.orgId;
       if (!orgId) return { status: 422, json: { error: "Falta orgId" } };
+      if (!validarOrgId(orgId)) {
+        return { status: 400, json: { error: "orgId inválido" } };
+      }
       await desconectarSesion(orgId);
       return { status: 200, json: { ok: true } };
     }
@@ -633,11 +761,17 @@ const servidor = {
     if (ruta === "/v1/send" && req.method === "POST") {
       const orgId = payload.orgId;
       if (!orgId) return { status: 422, json: { error: "Falta orgId" } };
+      if (!validarOrgId(orgId)) {
+        return { status: 400, json: { error: "orgId inválido" } };
+      }
       try {
         const res = await enviar(orgId, payload);
-        if (res.error) return { status: 409, json: { error: res.error } };
+        if (res.error) return { status: res.http ?? 409, json: { error: res.error } };
         return { status: 200, json: res };
       } catch (err) {
+        if (err instanceof ErrorOrgInvalido) {
+          return { status: 400, json: { error: err.motivo } };
+        }
         log("error enviando:", err?.message ?? err);
         return { status: 500, json: { error: String(err?.message ?? err) } };
       }
@@ -662,20 +796,35 @@ function readBody(req) {
   });
 }
 
-crearServidor(async (req, res) => {
+// Pendiente 6 — createServer (y no la función que faltaba: el daemon no
+// arrancaba de fábrica) + bind EXPLÍCITO al HOST configurado (127.0.0.1 por
+// defecto: solo el CRM en la misma máquina).
+createServer(async (req, res) => {
   const body = req.method === "POST" ? await readBody(req) : "";
   try {
     const out = await servidor.responde(req, body);
     res.writeHead(out.status, { "content-type": "application/json" });
     res.end(JSON.stringify(out.json));
   } catch (err) {
+    if (err instanceof ErrorOrgInvalido) {
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: err.motivo }));
+      return;
+    }
     log("error interno:", err?.message ?? err);
     res.writeHead(500, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: "Error interno" }));
   }
-}).listen(PORT, () => {
-  log(`puente QR escuchando en :${PORT}`);
-  log(`sesiones en ${SESSIONS_DIR}`);
+}).listen(PORT, HOST, () => {
+  log(`puente QR escuchando en ${HOST}:${PORT}`);
+  log(`sesiones cifradas (AES-256-GCM) en ${SESSIONS_DIR}`);
+  log(`límites de envío: ${LIMITES.porMinuto}/min, ${LIMITES.porDia}/día, jitter ${LIMITES.jitterMs} ms`);
   log(`webhook del CRM: ${WEBHOOK_URL || "(sin configurar: no habrá inbound)"}`);
+  if (HOST !== "127.0.0.1") {
+    console.warn(
+      `[qr-bridge] QR_BRIDGE_HOST=${HOST}: el puente NO queda confinado a loopback; ` +
+        "expóngelo solo en una red interna donde el CRM sea el único cliente."
+    );
+  }
   if (!WEBHOOK_URL) console.warn("[qr-bridge] QR_WEBHOOK_URL falta: los mensajes entrantes no llegarán al CRM.");
 });
