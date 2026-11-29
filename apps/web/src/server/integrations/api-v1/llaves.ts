@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
+import { ACCIONES_AUDIT, registrarAuditoria } from "@/lib/audit";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -95,18 +96,51 @@ export async function crearLlave(input: {
       createdByUserId: input.userId,
     })
     .returning();
+  // Pendiente 2 — crear una llave es darle acceso a un tercero: queda en la
+  // bitácora. En el meta no va el valor ni el hash: prefijo y últimos 4, como
+  // los muestra la UI.
+  await registrarAuditoria({
+    organizationId: input.organizationId,
+    actorType: "user",
+    actorId: input.userId,
+    action: ACCIONES_AUDIT.llaveCreada,
+    entity: "api_key",
+    entityId: row!.id,
+    meta: { name: input.name, prefix: g.prefix, last4: g.last4, scopes: normalizarScopes(input.scopes) },
+  });
   return { llave: visible(row!), valor: g.valor };
 }
 
-export async function revocarLlave(organizationId: string, id: string): Promise<boolean> {
+/**
+ * Revocar (pendiente 2: el borrado del acceso queda auditado). `actorUserId`
+ * es quien la revoca — la ruta de ajustes lo pasa; los barridos internos no
+ * tienen actor humano y lo omiten (queda actor `system`).
+ */
+export async function revocarLlave(
+  organizationId: string,
+  id: string,
+  actorUserId?: string
+): Promise<boolean> {
   const rows = await getDb()
     .update(schema.apiKey)
     .set({ revokedAt: new Date() })
     .where(
       scoped(schema.apiKey.organizationId, organizationId, eq(schema.apiKey.id, id), isNull(schema.apiKey.revokedAt))
     )
-    .returning({ id: schema.apiKey.id });
-  return rows.length > 0;
+    .returning({ id: schema.apiKey.id, name: schema.apiKey.name, prefix: schema.apiKey.prefix, last4: schema.apiKey.last4 });
+  if (rows.length === 0) return false;
+  await registrarAuditoria({
+    organizationId,
+    actorType: actorUserId ? "user" : "system",
+    actorId: actorUserId ?? "system",
+    action: ACCIONES_AUDIT.llaveRevocada,
+    entity: "api_key",
+    entityId: id,
+    meta: rows[0]
+      ? { name: rows[0].name, prefix: rows[0].prefix, last4: rows[0].last4 }
+      : {},
+  });
+  return true;
 }
 
 /** La llave viva de un valor presentado, o null. No mira la organización. */

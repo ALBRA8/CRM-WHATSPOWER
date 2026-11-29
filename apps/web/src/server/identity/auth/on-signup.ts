@@ -1,4 +1,5 @@
 import { eq, sql } from "drizzle-orm";
+import { registrarAuditoria, ACCIONES_AUDIT } from "@/lib/audit";
 import { getDb, schema } from "@/lib/db";
 import { contarOrganizacionesReales } from "@/lib/db/instancia";
 import { newId } from "@/lib/db/ids";
@@ -59,6 +60,22 @@ export async function onUserCreated(userId: string, userName: string) {
       // respuesta del equipo; el de una instalación que actualiza, en «nunca».
       reactivateAfterHours: HORAS_REACTIVACION_NUEVAS,
     });
+
+    // Pendiente 2 — el registro queda en la bitácora, EN LA MISMA transacción
+    // (el evento nace y muere con la organización que lo causó). El actor es
+    // la cuenta que acaba de crearse; el meta lleva ids, no datos de contacto.
+    await registrarAuditoria(
+      {
+        organizationId: orgId,
+        actorType: "user",
+        actorId: userId,
+        action: ACCIONES_AUDIT.registro,
+        entity: "user",
+        entityId: userId,
+        meta: { organizacion: orgId, rol: "owner", slug: "principal" },
+      },
+      tx
+    );
   });
 }
 

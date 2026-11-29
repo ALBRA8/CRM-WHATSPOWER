@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
+import { ACCIONES_AUDIT, registrarAuditoria } from "@/lib/audit";
 import { canConfigure } from "@/lib/auth/roles";
 import { newId } from "@/lib/db/ids";
 import { construirEventoOlvido } from "@/server/agents/brains/contract";
@@ -83,6 +84,21 @@ export const DELETE = withAuth(async (session, req: Request, ctx: Params) => {
   console.info(
     `[bandeja] ${session.userId} eliminó ${id} (${alcance}) en ${session.organizationId}`
   );
+  // Pendiente 2 — el borrado queda en la bitácora tamper-evident: quién, qué
+  // alcance, cuántas conversaciones y qué contacto. Solo ids en el meta.
+  await registrarAuditoria({
+    organizationId: session.organizationId,
+    actorType: "user",
+    actorId: session.userId,
+    action: alcance === "contacto" ? ACCIONES_AUDIT.contactoBorrado : ACCIONES_AUDIT.conversacionBorrada,
+    entity: alcance === "contacto" ? "contact" : "conversation",
+    entityId: alcance === "contacto" ? resultado.contact.id : id,
+    meta: {
+      alcance,
+      contacto: resultado.contact.id,
+      conversaciones: resultado.conversaciones.map((c) => c.id),
+    },
+  });
 
   // El aviso va DESPUÉS del borrado y no lo condiciona: lo que se pidió ya
   // pasó, y un cerebro caído no puede dejar la conversación en la bandeja.

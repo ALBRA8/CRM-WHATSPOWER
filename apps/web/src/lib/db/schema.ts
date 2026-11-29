@@ -1,4 +1,5 @@
 import {
+  bigserial,
   boolean,
   check,
   index,
@@ -9,7 +10,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { sql } from "drizzle-orm";
+import { desc, sql } from "drizzle-orm";
 
 /**
  * Tiempo: todas las columnas son `timestamp without time zone` y el marco es
@@ -1705,4 +1706,40 @@ export const messageReaction = pgTable(
     uniqueIndex("message_reaction_message_actor_uq").on(t.messageId, t.actor),
     index("message_reaction_conv_idx").on(t.organizationId, t.conversationId),
   ]
+);
+
+/**
+ * Bitácora de auditoría tamper-evident (MODELO_MULTI_TENANT §2,
+ * infra/sql/002_audit_log.sql): append-only con hash encadenado por
+ * organización. El encaje (prev_hash = hash de la fila anterior de la MISMA
+ * organización, hash = sha256 de la fila) lo calcula el TRIGGER de la base
+ * (`audit_log_compute_hash`, 002): desde la app solo se INSERTA — cualquier
+ * UPDATE/DELETE lo rechaza la base con P0001.
+ *
+ * La tabla la crean `drizzle/0035_audit_log.sql` (la misma SQL de 002,
+ * idempotente) y `infra/sql/002_audit_log.sql`: quien aplique una u otra
+ * queda igual. La escribe `src/lib/audit.ts` desde registro, claves de API,
+ * cambios de rol y borrados.
+ */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+    /** user | api_key | agent | webhook | system (infra/sql/002). */
+    actorType: text("actor_type").notNull(),
+    actorId: text("actor_id").notNull(),
+    /** p. ej. auth.signup, api_key.created, team.role_changed, contact.deleted */
+    action: text("action").notNull(),
+    entity: text("entity").notNull(),
+    entityId: text("entity_id"),
+    requestId: text("request_id"),
+    meta: jsonb("meta").notNull().default({}),
+    /** Hash de la fila anterior de la organización (null en la primera). */
+    prevHash: text("prev_hash"),
+    /** sha256(prev_hash || fila) — lo fija el trigger, nunca la app. */
+    hash: text("hash").notNull(),
+  },
+  (t) => [index("audit_log_org_time_idx").on(t.organizationId, desc(t.occurredAt))]
 );
