@@ -1,6 +1,7 @@
 import path from "node:path";
 import postgres from "postgres";
 import type { ZodIssue } from "zod";
+import { accesoPruebaActivo } from "@/lib/banderas";
 import { getDb, PG_CONNECTION_OPTIONS, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { envSchema, safeParseEnv, type Env } from "@/lib/env";
@@ -569,6 +570,40 @@ export function checkDispatch(
     status: "skip",
     label,
     detail: "no definida: contesta el agente incluido, o un cerebro que reciba el webhook por su cuenta",
+  };
+}
+
+/* ---------- Acceso de prueba (D-033) ---------- */
+
+/**
+ * D-033 — El doctor repite EN VOZ ALTA el aviso del arranque: con
+ * `PRUEBA_MODE` (o `DEMO_MODE` legacy) activa, cualquiera entra sin registro.
+ * No es una ✗ (la instancia funciona: es la puerta de pruebas de una
+ * instalación nueva), pero sí un aviso que no se calla, y su retiro es un
+ * punto BLOQUEANTE del checklist de producción (CHECKLIST_PRODUCCION_PUENTE
+ * C8): apagar la bandera Y cambiar/borrar la cuenta prueba@whatspower.test.
+ */
+export function checkAccesoPrueba(
+  source: Record<string, string | undefined>
+): CheckResult {
+  const { activa, cual } = accesoPruebaActivo(source);
+  const label = "Acceso de prueba";
+  if (!activa) {
+    return {
+      status: "ok",
+      label,
+      detail: "bandera apagada: POST /api/prueba/sesion no existe en esta instancia (404)",
+    };
+  }
+  return {
+    status: "warn",
+    label,
+    detail:
+      `${cual} está ACTIVA: quien llegue a esta instancia puede entrar sin registro ` +
+      "y la cuenta prueba@whatspower.test reentra con su contraseña fija",
+    fix:
+      "para exponer la instancia (BLOQUEANTE, CHECKLIST_PRODUCCION_PUENTE C8): " +
+      `quita ${cual} del despliegue y cambia o borra la cuenta prueba@whatspower.test en la BD`,
   };
 }
 

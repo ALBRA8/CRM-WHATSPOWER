@@ -14,6 +14,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { getSql } from "@/lib/db";
 import {
+  checkAccesoPrueba,
   checkAi,
   checkDispatch,
   checkDatabase,
@@ -61,6 +62,11 @@ section("Variables de entorno (esquema de src/lib/env.ts)", [
   ...results,
   ...evaluateComposeEnv(process.env),
 ]);
+
+// D-033 — Aviso EN VOZ ALTA si la puerta de prueba sigue encendida: el mismo
+// que da el arranque (avisarAccesoPrueba). Aunque el entorno no pase el
+// esquema, se muestra: una bandera mal escrita no es una bandera apagada.
+section("Acceso de prueba", [checkAccesoPrueba(process.env)]);
 
 if (!env) {
   const porque = "el entorno no pasa el esquema: corrige las ✗ de arriba";

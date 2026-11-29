@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { getAuth, runInternalSignup } from "@/lib/auth";
+import { accesoPruebaActivo, parseBandera } from "@/lib/banderas";
 import { getDb, schema } from "@/lib/db";
 import { contarOrganizacionesReales } from "@/lib/db/instancia";
 
@@ -37,15 +38,11 @@ import { contarOrganizacionesReales } from "@/lib/db/instancia";
 
 /** Encendido por `PRUEBA_MODE`; `DEMO_MODE` sigue aceptándose (D-031/D-032). */
 export function parsePruebaFlag(raw: string | undefined): boolean {
-  const ON_VALUES = new Set(["on", "1", "true", "si", "sí", "yes"]);
-  return ON_VALUES.has((raw ?? "").trim().toLowerCase());
+  return parseBandera(raw);
 }
 
 export function pruebaModeEnabled(): boolean {
-  return (
-    parsePruebaFlag(process.env.PRUEBA_MODE) ||
-    parsePruebaFlag(process.env.DEMO_MODE)
-  );
+  return accesoPruebaActivo(process.env).activa;
 }
 
 /** 404 sin cuerpo: con la bandera apagada esa ruta no existe en esta instancia. */

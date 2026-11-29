@@ -39,6 +39,7 @@ propietario** (mandato F5 §7).
 | C5 | `DATABASE_URL_RUNTIME` apuntando a `whatspower_runtime` (infra/sql/005) — o decisión documentada de quedarse en owner con la primera valla `scoped()` | `/api/health` → `dbRole:"runtime"`; verificador R1-R7 verde | ☐ |
 | C6 | Backplane SSE según topología: 1 instancia → `SSE_BACKPLANE=off`; N instancias → `postgres` | `/api/health` → `sse.mode` correcto; prueba de evento cruzado | ☐ |
 | C7 | Webhook por URL firmada por organización; firewall de canales oficial activo | S4.3/S4.4 webhook us5; ninguna ruta pública sin firma | ☐ |
+| C8 | **BLOQUEANTE — sin acceso de prueba expuesto**: `PRUEBA_MODE`/`DEMO_MODE` APAGADOS en el despliegue **y** la cuenta `prueba@whatspower.test` cambiada (correo y contraseña propios) o borrada. Mientras la bandera siga encendida, cualquiera entra sin registro (`POST /api/prueba/sesion`) y esa cuenta reentra siempre; apagar la bandera no basta si la cuenta conserva su contraseña fija | arranque y `pnpm doctor` SIN el aviso de «ACCESO DE PRUEBA ACTIVO»; `POST /api/prueba/sesion` → **404**; la cuenta ya no existe (o no responde a la contraseña pública `prueba-whatspower-sin-registro`) | ☐ |
 
 ## D. Datos y operación
 

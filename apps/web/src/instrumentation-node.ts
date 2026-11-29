@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { accesoPruebaActivo } from "@/lib/banderas";
 import { getDb, schema } from "@/lib/db";
 import { mediaDirStatus } from "@/server/platform/media-dir";
 import { leerConfigDespacho } from "@/server/agents/brains/config";
@@ -37,6 +38,31 @@ export async function checkMediaDir(): Promise<void> {
       "En Docker: monta un volumen persistente en /data (la imagen ya usa /data/media) y arranca el contenedor como root —el default—, " +
       "que el entrypoint le da el volumen al usuario de la app. Fuera de Docker: apunta MEDIA_DIR a un directorio escribible."
   );
+}
+
+/**
+ * D-033 — Aviso EN VOZ ALTA al arranque cuando el acceso de prueba está
+ * activo (PRUEBA_MODE, o DEMO_MODE legacy). La puerta es legítima para una
+ * instalación nueva, pero NO puede quedarse encendida en una instancia
+ * expuesta: cualquiera que llegue a la URL entra sin registro y la cuenta
+ * prueba@whatspower.test reentra siempre. El banner es imposible de perder
+ * en el log a propósito, y el doctor repite el mismo aviso (checkAccesoPrueba).
+ * La retirada definitiva es un punto BLOQUEANTE del checklist de producción
+ * (CHECKLIST_PRODUCCION_PUENTE.md C8).
+ */
+export function avisarAccesoPrueba(): void {
+  const { activa, cual } = accesoPruebaActivo(process.env);
+  if (!activa) return;
+  const legacy = cual === "DEMO_MODE" ? ` (legacy de D-031/D-032; renómbrala a PRUEBA_MODE)` : "";
+  console.error("┌──────────────────────────────────────────────────────────────────┐");
+  console.error("│  AVISO: el ACCESO DE PRUEBA está ACTIVO (bandera " + cual + legacy + ")   │");
+  console.error("│  Quien llegue a esta instancia puede entrar sin registro           │");
+  console.error("│  (POST /api/prueba/sesion) y la cuenta prueba@whatspower.test      │");
+  console.error("│  reentra con su contraseña fija. Es la puerta de pruebas de una    │");
+  console.error("│  instalación NUEVA: no la dejes encendida al exponer la instancia. │");
+  console.error("│  Para retirarla: apaga la bandera y cambia o borra la cuenta       │");
+  console.error("│  prueba@whatspower.test en la BD (CHECKLIST_PRODUCCION_PUENTE C8). │");
+  console.error("└──────────────────────────────────────────────────────────────────┘");
 }
 
 /**

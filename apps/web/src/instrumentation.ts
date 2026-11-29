@@ -11,7 +11,9 @@ export async function register(): Promise<void> {
       encryptLegacySecrets,
       resumeDispatch,
       resumeWebhooks,
+      avisarAccesoPrueba,
     } = await import("./instrumentation-node");
+    avisarAccesoPrueba();
     await checkMediaDir();
     await cleanupOrphanRuns();
     await encryptLegacySecrets();
