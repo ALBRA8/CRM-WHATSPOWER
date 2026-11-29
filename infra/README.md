@@ -32,15 +32,25 @@ los objetos. La cadena completa:
    secuencias (incluidas las futuras, por default privileges).
 3. `005` crea el rol LOGIN `whatspower_runtime`, miembro del grupo, sin privilegios
    de administración y sin `BYPASSRLS`.
-4. La app conecta con `DATABASE_URL_RUNTIME` si el despliegue la define
+4. La app CONECTA con `DATABASE_URL_RUNTIME` si el despliegue la define
    (`apps/web/src/lib/db/index.ts`); sin ella sigue usando `DATABASE_URL` como
-   siempre (comportamiento de S4.3/S4.4 intacto).
+   siempre (comportamiento de S4.3/S4.4 intacto). **PENDIENTE 5 — NO se usa
+   todavía en producción:** la app jamás fija `app.current_org` en la sesión
+   (eso exige propagar el contexto por transacción en todo el pool), así que
+   con el rol runtime el fail-closed de la RLS deja TODAS las consultas
+   org-scoped en 0 filas. Definir la variable hoy rompe la app — déjala SIN
+   definir y corre con el dueño de `DATABASE_URL` (primera valla `scoped()` +
+   AsyncLocalStorage, ya probada), hasta que el corte completo del rol sea
+   trabajo hecho, no declarado.
 5. Verificación real: `apps/web/scripts/verificar-rol-runtime.mjs`
    (`pnpm --filter @whatspower/web test:rol-runtime`) prueba contra PostgreSQL real
    que el rol: solo tiene DML+secuencias (R2), el DDL le queda prohibido (R3),
    la valla RLS le muerde — sin contexto 0 filas, cruzado 0 filas/42501 (R4),
    el DML dentro de su org y las secuencias funcionan (R5), audit_log sigue
-   append-only (R6) y la app puede arrancar con esa URL (R7).
+   append-only (R6) y la app puede arrancar con esa URL (R7). **PENDIENTE 4:**
+   el verificador NUNCA cambia la contraseña del rol del clúster — con
+   `RUNTIME_ROLE_PASSWORD` se usa la real del operador SOLO para conectar, y
+   sin ella corre un rol efímero de verificación que se borra al terminar.
 
 **Nota honesta (pendiente operativo):** activar el rol de runtime como
 conexión única del HTTP de la app exige propagar `app.current_org` en cada
@@ -91,8 +101,11 @@ instancias y cada instancia entrega cada evento exactamente una vez. `off`
 
 ## Reglas de operación
 
-1. La aplicación NUNCA se conecta con el rol dueño de los objetos: en
-   producción, `DATABASE_URL_RUNTIME` apunta a `whatspower_runtime` (005).
+1. La aplicación NUNCA se conecta con el rol dueño de los objetos: cuando el
+   corte esté completo, `DATABASE_URL_RUNTIME` apuntará a `whatspower_runtime`
+   (005). **HOY NO:** falta fijar `app.current_org` por transacción (§5 punto 4)
+   — hasta entonces, dejar `DATABASE_URL_RUNTIME` SIN definir; definirla ahora
+   deja la app viendo 0 filas por el fail-closed de la RLS.
 2. `SET LOCAL app.current_org = '<orgId>'` al inicio de cada transacción (sin fugas de pool).
 3. Ninguna migración destructiva sin backup + revisión + staging (P-009).
 4. El super-admin opera con su propio rol y con auditoría obligatoria de cada acceso.

@@ -14,10 +14,14 @@ export const envSchema = z.object({
   // F5 — rol de runtime con privilegios mínimos (MODELO_MULTI_TENANT.md §4.1,
   // infra/sql/005_runtime_login.sql). Si está presente, la app CONECTA con este
   // rol de BD (whatspower_runtime, miembro del grupo app_runtime: DML sin DDL, sin
-  // dueño de objetos) en vez de con el dueño de DATABASE_URL. Es opcional para
-  // no romper los despliegues existentes: sin ella, el comportamiento es el de
-  // siempre (heredado de S4.3/S4.4). El verificador real del rol es
-  // apps/web/scripts/verificar-rol-runtime.mjs.
+  // dueño de objetos) en vez de con el dueño de DATABASE_URL. NO LA DEFINAS
+  // TODAVÍA (pendiente 5): la app todavía no fija app.current_org en la sesión
+  // (falta propagar el contexto por transacción en el pool) y el fail-closed de
+  // la RLS deja TODAS las consultas org-scoped en 0 filas — instancia «vacía».
+  // Es opcional para no romper los despliegues existentes: sin ella, el
+  // comportamiento es el de siempre (heredado de S4.3/S4.4). El verificador
+  // real del rol es apps/web/scripts/verificar-rol-runtime.mjs (pendiente 4:
+  // jamás sobrescribe la contraseña del rol del clúster).
   DATABASE_URL_RUNTIME: z.string().optional(),
   // F5 — backplane SSE multi-instancia (riesgo A1, ver
   // server/conversations/events/backplane.ts). `off` (default) conserva el bus
