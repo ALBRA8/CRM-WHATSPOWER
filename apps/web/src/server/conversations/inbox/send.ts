@@ -34,6 +34,15 @@ import {
 import { sendTiktokText } from "@/server/channels/tiktok/send";
 import { prepararAudioSaliente } from "@/server/channels/whatsapp/nota-de-voz";
 import {
+  getQrConnectionByOrg,
+  type QrConnection,
+} from "@/server/channels/whatsapp/qr/credentials";
+import {
+  enviarPorPuente,
+  puenteQrConfig,
+  type EnvioQr,
+} from "@/server/channels/whatsapp/qr/bridge";
+import {
   cabeOtroMensaje,
   salientesDesdeElUltimoEntrante,
 } from "@/server/conversations/inbox/outbound-cap";
@@ -104,6 +113,12 @@ type SendTarget = {
   messenger?: MessengerCredentials;
   /** 022: presente solo en conversaciones de TikTok. */
   tiktok?: TiktokCredentials;
+  /**
+   * 080: presente solo cuando el canal de WhatsApp sale por la conexión por
+   * QR (protocolo de WhatsApp Web). Solo si NO hay credenciales de Meta: la
+   * oficial manda siempre que exista.
+   */
+  qr?: QrConnection;
   /**
    * 024: el envío sale con la etiqueta de agente humano. Lo decide el
    * pre-vuelo (`assertReplyWindow`), no cada canal por su cuenta.
@@ -305,6 +320,47 @@ async function prepareSend(
   // fuera de ventana; Instagram etiqueta y sigue; otro canal podria no tener
   // ventana en absoluto.
   const caps = capabilitiesFor(row.conversation.channel);
+
+  const credentials = await getCredentialsByOrg(organizationId);
+  if (!credentials) {
+    // 080 — Sin Meta, la conexión por QR toma el canal de WhatsApp si existe:
+    // transporte no oficial (protocolo de WhatsApp Web) que la instancia solo
+    // tiene si arrancó el puente y alguien escaneó el QR.
+    if (row.conversation.channel === "whatsapp") {
+      const qr = await getQrConnectionByOrg(organizationId);
+      if (qr && qr.status === "connected") {
+        const telefono = row.contact.phone
+          ? normalizeRecipient(row.contact.phone)
+          : null;
+        if (!telefono) {
+          throw new SendError(
+            "meta_error",
+            "El contacto no tiene teléfono utilizable"
+          );
+        }
+        // La ventana de 24 h y las plantillas son política de la Cloud API de
+        // Meta; el protocolo de WhatsApp Web manda texto libre a cualquier
+        // hora. El sandbox del Laboratorio ya se asertó arriba: eso no cambia.
+        return {
+          conversation: row.conversation,
+          credentials: null,
+          qr,
+          destinatario: { to: telefono },
+          recipient: telefono,
+        };
+      }
+    }
+    throw new SendError("not_connected", "No hay número de WhatsApp conectado");
+  }
+  if (credentials.status === "reconnect_required") {
+    throw new SendError(
+      "reconnect_required",
+      "El token de WhatsApp expiró: reconecta el número en Configuración"
+    );
+  }
+
+  // La ventana solo aplica a la vía oficial: fuera de ella Meta exige
+  // plantilla. Con QR no hay plantillas que mandar, y el protocolo no la exige.
   if (
     caps.windowMs !== null &&
     caps.outsideWindow === "template" &&
@@ -313,17 +369,6 @@ async function prepareSend(
     throw new SendError(
       "window_closed",
       windowClosedMessage(row.conversation.channel)
-    );
-  }
-
-  const credentials = await getCredentialsByOrg(organizationId);
-  if (!credentials) {
-    throw new SendError("not_connected", "No hay número de WhatsApp conectado");
-  }
-  if (credentials.status === "reconnect_required") {
-    throw new SendError(
-      "reconnect_required",
-      "El token de WhatsApp expiró: reconecta el número en Configuración"
     );
   }
 
@@ -538,7 +583,9 @@ export async function sendText(input: {
       ? await callMessengerSend(target, text)
       : target.tiktok
         ? await callTiktokSend(target, text)
-        : await enviarPorWhatsappConRespaldo();
+        : target.qr
+          ? await callQrSend(target, text, cita?.message.waMessageId ?? null)
+          : await enviarPorWhatsappConRespaldo();
 
   const messageId = await persistOutbound({
     organizationId: input.organizationId,
@@ -620,30 +667,45 @@ export async function sendMediaMessage(input: {
   const asset = assetRows[0]!;
 
   try {
-    const waMediaId = await uploadGraphMedia(credentials!, file);
-    await db
-      .update(schema.mediaAsset)
-      .set({ waMediaId, updatedAt: new Date() })
-      .where(eq(schema.mediaAsset.id, assetId));
+    let waMessageId: string;
+    if (target.qr) {
+      // 080 — Por QR no hay Graph que suba el archivo: los bytes viajan al
+      // puente en base64 y él los manda por la sesión. El asset ya está en
+      // disco, así que la fuente de la preview no depende del envío.
+      waMessageId = await callQrMediaSend(target, {
+        kind,
+        mimeType: file.mimeType,
+        dataB64: Buffer.from(file.data).toString("base64"),
+        fileName: file.fileName,
+        caption: input.caption,
+        voice: kind === "audio" ? audio.voice : undefined,
+      });
+    } else {
+      const waMediaId = await uploadGraphMedia(credentials!, file);
+      await db
+        .update(schema.mediaAsset)
+        .set({ waMediaId, updatedAt: new Date() })
+        .where(eq(schema.mediaAsset.id, assetId));
 
-    const mediaPayload: Record<string, unknown> = { id: waMediaId };
-    if (input.caption && kind !== "audio") mediaPayload.caption = input.caption;
-    if (kind === "audio" && audio.voice) mediaPayload.voice = true;
-    if (kind === "document" && file.fileName) {
-      mediaPayload.filename = file.fileName;
+      const mediaPayload: Record<string, unknown> = { id: waMediaId };
+      if (input.caption && kind !== "audio") mediaPayload.caption = input.caption;
+      if (kind === "audio" && audio.voice) mediaPayload.voice = true;
+      if (kind === "document" && file.fileName) {
+        mediaPayload.filename = file.fileName;
+      }
+      waMessageId = await callGraphSend(
+        credentials!,
+        conCita(
+          {
+            messaging_product: "whatsapp",
+            ...target.destinatario,
+            type: kind,
+            [kind]: mediaPayload,
+          },
+          cita?.message.waMessageId
+        )
+      );
     }
-    const waMessageId = await callGraphSend(
-      credentials!,
-      conCita(
-        {
-          messaging_product: "whatsapp",
-          ...target.destinatario,
-          type: kind,
-          [kind]: mediaPayload,
-        },
-        cita?.message.waMessageId
-      )
-    );
 
     const messageId = await persistOutbound({
       organizationId: input.organizationId,
@@ -719,7 +781,15 @@ export async function sendStructured(
     input.organizationId
   );
   // Ubicaciones y contactos son mensajes de WhatsApp: en los demás canales no
-  // hay credenciales de WhatsApp que usar y Graph los rechazaría.
+  // hay credenciales de WhatsApp que usar y Graph los rechazaría. Por QR
+  // (080) todavía no salen: se dice claro en vez de intentar un transporte
+  // que no los manda.
+  if (target.qr) {
+    throw new SendError(
+      "meta_error",
+      "Con la conexión por QR todavía no se pueden enviar ubicaciones ni contactos; manda el texto"
+    );
+  }
   if (!target.credentials) {
     throw new SendError(
       "meta_error",
@@ -784,6 +854,70 @@ export const META_PARAMETRO_INVALIDO = 131009;
 
 function esRechazoDeParametro(err: unknown): boolean {
   return err instanceof SendError && err.metaCode === META_PARAMETRO_INVALIDO;
+}
+
+/**
+ * 080 — Envío de texto por la conexión QR. El puente arma el JID y lo manda
+ * por la sesión de WhatsApp Web; los acuses (delivered/read) llegan después
+ * por su webhook, igual que los `statuses` de Meta.
+ */
+async function callQrSend(
+  target: SendTarget,
+  text: string,
+  replyToWaMessageId: string | null
+): Promise<string> {
+  const cfg = puenteQrConfig();
+  if (!cfg) {
+    throw new SendError(
+      "meta_unavailable",
+      "El puente QR no está configurado en esta instancia"
+    );
+  }
+  const envio: EnvioQr = {
+    to: target.recipient,
+    text,
+    replyToWaMessageId,
+  };
+  const res = await enviarPorPuente(cfg, target.conversation.organizationId, envio);
+  if (!res.ok) {
+    throw new SendError(
+      res.code === "unavailable" ? "meta_unavailable" : "meta_error",
+      res.message
+    );
+  }
+  if (!res.data.waMessageId) {
+    throw new SendError("meta_error", "El puente QR no devolvió ID de mensaje");
+  }
+  return res.data.waMessageId;
+}
+
+/** 080 — Envío de adjunto por la conexión QR: los bytes viajan en base64. */
+async function callQrMediaSend(
+  target: SendTarget,
+  media: NonNullable<EnvioQr["media"]>
+): Promise<string> {
+  const cfg = puenteQrConfig();
+  if (!cfg) {
+    throw new SendError(
+      "meta_unavailable",
+      "El puente QR no está configurado en esta instancia"
+    );
+  }
+  const envio: EnvioQr = {
+    to: target.recipient,
+    media,
+  };
+  const res = await enviarPorPuente(cfg, target.conversation.organizationId, envio);
+  if (!res.ok) {
+    throw new SendError(
+      res.code === "unavailable" ? "meta_unavailable" : "meta_error",
+      res.message
+    );
+  }
+  if (!res.data.waMessageId) {
+    throw new SendError("meta_error", "El puente QR no devolvió ID de mensaje");
+  }
+  return res.data.waMessageId;
 }
 
 /** Llama a Graph /messages y traduce errores de Meta a SendError. */

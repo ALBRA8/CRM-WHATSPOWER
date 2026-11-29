@@ -54,3 +54,25 @@ mecanismo: el aviso MIT aplicable acompaña a este repositorio completo.
   escrita del autor.
 - **No incorporar Baileys/libsignal** (GPL-3.0) al producto comercial: solo APIs
   oficiales de canal (Meta Cloud API, etc.).
+
+## 4. Puente QR — `services/qr-bridge` (excepción confinada, 080)
+
+El puente QR es un **servicio aparte y opcional** que NO forma parte de la
+distribución del producto: la app (`apps/web`) no depende de él ni de sus
+dependencias, y sus paquetes GPL no están en ningún `package.json` del
+monorepo. El operador que quiera la modalidad «Conectar por QR» los descarga
+a demanda con `node services/qr-bridge/install.mjs` a `services/qr-bridge/vendor/`
+(git-ignored), replicando la higiene GPL que el propio CRM-WHATSAPP aplicaba
+(descarga aparte por GPL).
+
+| Componente | Licencia | Qué hace |
+|---|---|---|
+| `@whiskeysockets/baileys` (incl. libsignal-protocol) | GPL-3.0 (libsignal) / MIT (baileys) | Sesión de WhatsApp Web: QR, mensajes, adjuntos |
+| `qrcode` | MIT | Render del QR como imagen PNG |
+
+Por la GPL-3.0 de libsignal, ejecutar este servicio junto al CRM implica
+distribuirlo como obra combinada en ese host: **el operador asume esa
+decisión** al correr `install.mjs`. El resto del producto permanece sin
+código GPL y sin vinculación de dependencias con este servicio (solo HTTP
+firmado con HMAC). Sin `install.mjs`, nada de esto existe y el CRM sigue
+funcionando solo con APIs oficiales.

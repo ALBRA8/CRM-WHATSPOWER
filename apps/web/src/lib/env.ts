@@ -40,6 +40,13 @@ export const envSchema = z.object({
   META_EMBEDDED_CONFIG_ID: z.string().optional(),
   META_GRAPH_API_VERSION: z.string().default("v25.0"),
   META_GRAPH_BASE_URL: z.string().url().default("https://graph.facebook.com"),
+  // 080: «Conectar por QR» en Ajustes → WhatsApp (protocolo de WhatsApp Web,
+  // transporte no oficial confinado en services/qr-bridge). Con las dos
+  // variables aparece la tarjeta; sin ellas la superficie responde 404 y no
+  // se menciona — igual que Embedded Signup. WA_QR_BRIDGE_SECRET es el
+  // secreto HMAC compartido con el puente (X-Signature, ±300 s).
+  WA_QR_BRIDGE_URL: z.string().optional(),
+  WA_QR_BRIDGE_SECRET: z.string().optional(),
   OPENROUTER_API_TOKEN: z.string().optional(),
   OPENROUTER_BASE_URL: z.string().url().default("https://openrouter.ai/api"),
   OPENROUTER_MODEL: z.string().optional(),

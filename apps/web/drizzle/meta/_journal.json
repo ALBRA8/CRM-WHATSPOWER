@@ -239,6 +239,13 @@
       "when": 1795790492473,
       "tag": "0033_next_captain_stacy",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795919088223,
+      "tag": "0034_conectar_por_qr",
+      "breakpoints": true
     }
   ]
 }

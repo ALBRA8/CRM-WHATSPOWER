@@ -5,7 +5,7 @@ import { scoped } from "@/lib/db/tenant";
 import { normalizeMx } from "@/lib/meta/client";
 import { publish } from "@/server/conversations/events/bus";
 import { getCredentialsByPhoneNumberId } from "@/server/channels/whatsapp/credentials";
-import { ensureAssetAvailable } from "@/server/channels/whatsapp/media";
+import { ensureAssetAvailable, saveMediaFile } from "@/server/channels/whatsapp/media";
 import type { Channel } from "@/lib/channels";
 import type {
   WebhookMediaPayload,
@@ -135,6 +135,12 @@ export type MediaInput = {
   caption: string | null;
   payload: unknown;
   fetchStatus: "available" | "pending";
+  /**
+   * 080 — Solo QR: el archivo ya viene en la entrega del puente (base64).
+   * Se escribe al volumen al registrar el asset, sin descarga posterior: la
+   * conexión QR no tiene una Graph API de donde volverlo a bajar.
+   */
+  bytesB64?: string;
 };
 
 /**
@@ -211,12 +217,31 @@ async function attachMediaAsset(
   messageId: string,
   media: MediaInput
 ): Promise<typeof schema.mediaAsset.$inferSelect | null> {
+  const assetId = newId("mediaAsset");
   try {
     const db = getDb();
+    let storagePath: string | null = null;
+    let fileSize: number | null = null;
+    // 080 — Adjunto QR: los bytes ya llegaron; al disco y listo.
+    if (media.bytesB64) {
+      try {
+        const bytes = Buffer.from(media.bytesB64, "base64");
+        storagePath = await saveMediaFile(
+          organizationId,
+          assetId,
+          bytes,
+          media.mimeType ?? undefined
+        );
+        fileSize = bytes.byteLength;
+      } catch {
+        // El archivo no pudo escribirse: el asset queda sin volumen y la
+        // bandeja lo muestra como no disponible, como un adjunto que falló.
+      }
+    }
     const inserted = await db
       .insert(schema.mediaAsset)
       .values({
-        id: newId("mediaAsset"),
+        id: assetId,
         organizationId,
         kind: media.kind,
         waMediaId: media.waMediaId,
@@ -224,7 +249,8 @@ async function attachMediaAsset(
         fileName: media.fileName,
         caption: media.caption,
         payload: media.payload ?? null,
-        fetchStatus: media.fetchStatus,
+        fetchStatus: storagePath ? "available" : media.fetchStatus,
+        ...(storagePath ? { storagePath, fileSize } : {}),
       })
       .returning();
     const asset = inserted[0];
@@ -450,7 +476,12 @@ export async function processEchoesValue(value: WebhookValue): Promise<void> {
   }
 }
 
-async function ingestManualEcho(
+/**
+ * 008 — Echo manual: el mensaje que el dueño mandó A MANO desde la app de
+ * WhatsApp del teléfono. La ruta de coexistence lo llama igual que la ingesta
+ * QR (080), que recibe los `fromMe` del puente con la misma forma.
+ */
+export async function ingestManualEcho(
   organizationId: string,
   echo: WebhookMessage
 ): Promise<void> {

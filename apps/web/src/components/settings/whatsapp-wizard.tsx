@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EmbeddedSignup } from "./embedded-signup";
 import { EntregasCard } from "./entregas-card";
+import { QrCard } from "./qr-card";
 
 type Connection = {
   wabaId: string;
@@ -136,6 +137,12 @@ export function WhatsappWizard() {
       {registration?.from === "embedded" && (
         <RegistrationNotice registration={registration.result} afterSave />
       )}
+
+      {/* 080 — La segunda modalidad: conectar el número escaneando un QR.
+          Opción de configuración (no un modo de prueba); sin el puente QR en
+          la instancia no se dibuja. Un cambio aquí puede habilitar o
+          deshabilitar el canal, así que refresca la conexión. */}
+      <QrCard onCambio={() => void refetch()} />
 
       <ConnectForm
         // 066 — Se rehace si la conexión cambia por «Conectar con Meta»:

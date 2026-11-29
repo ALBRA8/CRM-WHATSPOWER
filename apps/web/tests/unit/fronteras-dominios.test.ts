@@ -15,7 +15,7 @@
  *  5. Las 13 rutas bot congeladas en packages/contracts existen como archivos
  *     de ruta en apps/web (el contrato versionado se respeta).
  *  6. Los servicios satélite consumen @whatspower/contracts (no duplican contratos).
- *  7. El conteo de rutas API del núcleo sigue siendo 143.
+ *  7. El conteo de rutas API del núcleo sigue siendo el congelado (145).
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
@@ -169,7 +169,13 @@ const GRAFO_CONGELADO: Record<string, number> = {
   "agents->scheduling": 1,
   "attribution->channels": 2,
   "attribution->conversations": 2,
-  "channels->conversations": 9,
+  // 080 — el puente QR vive en channels y su ingesta reutiliza la tubería de
+  // conversations (ingest/status/quotes/identity/reacciones/ediciones): es
+  // la dirección YA documentada (channels->conversations) con un importador más.
+  "channels->conversations": 10,
+  // 080 — la ingesta QR normaliza el anuncio de origen con attribution (016),
+  // como ya lo hace la ingesta oficial de WhatsApp. Nueva arista consciente.
+  "channels->attribution": 1,
   "channels->platform": 1,
   "conversations->agents": 2,
   "conversations->attribution": 1,
@@ -225,7 +231,8 @@ describe("fronteras: grafo de dependencias entre dominios", () => {
     expect([...pares].sort()).toEqual(
       [
         "agents|conversations", "agents|crm", "agents|organizations", "agents|platform",
-        "attribution|conversations", "channels|conversations", "channels|platform",
+        // 080 — channels entra a attribution por la ingesta QR (anuncio de origen)
+        "attribution|channels", "attribution|conversations", "channels|conversations", "channels|platform",
         "conversations|crm", "conversations|platform", "crm|platform",
         "organizations|platform", "platform|scheduling",
       ].sort()
@@ -302,7 +309,7 @@ describe("fronteras: contratos versionados respetados", () => {
     }
   });
 
-  it("el núcleo conserva exactamente 143 rutas API", () => {
+  it("el núcleo conserva exactamente 145 rutas API", () => {
     const contar = (dir: string): number => {
       let n = 0;
       for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -312,11 +319,10 @@ describe("fronteras: contratos versionados respetados", () => {
       }
       return n;
     };
-    // 142 → 143: POST /api/prueba/sesion (acceso de prueba sin registro,
-    // PRUEBA_MODE=on, legacy DEMO_MODE; D-031→D-033). Decisión consciente:
-    // ruta pública nueva con bandera opcional y rate limit propio (FR-062);
-    // apagada responde 404 mudo, así que la superficie real de la instancia
-    // no cambia.
-    expect(contar(join(WEB_ROOT, "src", "app", "api"))).toBe(143);
+    // 143 → 145 (080, conectar por QR): GET/POST/DELETE /api/settings/whatsapp/qr
+    // (la tarjeta de la segunda modalidad) y POST /api/webhooks/wa-qr (el
+    // webhook privado del puente). Ambas responden 404 mudo sin las variables
+    // del puente, así que la superficie real de una instancia sin QR no cambia.
+    expect(contar(join(WEB_ROOT, "src", "app", "api"))).toBe(145);
   });
 });

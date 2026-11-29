@@ -82,5 +82,10 @@ export async function resolverOrganizacion(
       const found = await b.porCuentaZernio(payload as ZernioEvent);
       return found?.organizationId ?? null;
     }
+    case "whatsapp_qr":
+      // 080 — La entrega del puente lleva el orgId firmado (HMAC del
+      // secreto del puente, ventana ±300 s): la ruta ya lo validó. Aquí no
+      // hay teléfono ni cuenta que buscar.
+      return (payload as { orgId?: string }).orgId ?? null;
   }
 }

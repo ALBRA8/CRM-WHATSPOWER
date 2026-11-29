@@ -595,6 +595,37 @@ export const metaCredentials = pgTable(
 );
 
 /**
+ * 080 — La conexión por QR (transporte no oficial, protocolo de WhatsApp Web).
+ *
+ * Una organización puede tener conectado el número por la vía oficial de Meta
+ * (`meta_credentials`), por QR, o por las dos. Si hay las dos, la oficial
+ * manda: el envío por WhatsApp usa Meta siempre que existan credenciales.
+ *
+ * La sesión cifrada de la conexión (el equivalente al token) NO vive aquí:
+ * vive en el puente QR (`services/qr-bridge`), que la guarda por organización.
+ * En la fila solo queda lo que la bandeja muestra: el número y su estado.
+ */
+export const qrConnection = pgTable(
+  "qr_connection",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** El número conectado, como lo entrega la sesión del puente. */
+    phone: text("phone").notNull(),
+    /** El nombre del perfil de WhatsApp del número, si el puente lo sabe. */
+    pushName: text("push_name"),
+    status: text("status", { enum: ["connected", "reconnect_required"] })
+      .notNull()
+      .default("connected"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("qr_connection_org_uq").on(t.organizationId)]
+);
+
+/**
  * 014 - Credenciales del canal de Instagram. Tabla explicita (no un jsonb
  * generico) porque unas credenciales tienen forma fija y conocida: asi
  * conservan tipado e indices. El token se cifra con los mismos helpers que el
@@ -1392,7 +1423,7 @@ export const webhookEvent = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     /** Quién lo procesa: el adaptador del canal y la fuente. */
     fuente: text("fuente", {
-      enum: ["whatsapp", "meta_instagram", "meta_messenger", "zernio"],
+      enum: ["whatsapp", "whatsapp_qr", "meta_instagram", "meta_messenger", "zernio"],
     }).notNull(),
     payload: jsonb("payload").notNull(),
     /** SHA-256 del cuerpo crudo: la misma entrega dos veces es una fila. */
