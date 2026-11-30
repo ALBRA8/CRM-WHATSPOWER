@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Estado** | **COMPLETADA (2026-12-01).** Auditoría y diagnóstico exclusivamente: NO se ejecutó ninguna acción del ADR (ni migración, ni borrado, ni migración de datos, ni despliegue, ni avance a la Parte C). El ADR-001 sigue siendo PROPUESTA pendiente de aprobación. |
+| **Estado** | **COMPLETADA (2026-12-01).** Auditoría y diagnóstico exclusivamente: NO se ejecutó ninguna acción del ADR (ni migración, ni borrado, ni migración de datos, ni despliegue, ni avance a la Parte C). El ADR-001 seguía siendo PROPUESTA al cierre de esta auditoría. |
+| **Resultado** | **El propietario APROBÓ el ADR-001 con las enmiendas de esta §10 (2026-12-01) — DECISION_LOG D-039.** Las ocho enmiendas quedaron incorporadas en el texto del ADR (traza E-1..E-8 en su §7) y la higiene E-7/H-06 fue ejecutada (lockfile sin los importers obsoletos). La ejecución de B1-B4 sigue esperando orden expresa del propietario; la Parte C conserva su aprobación separada. |
 | **Encargo** | «Verifica los motores reales de WHATSPOWER y WHATSPOWER-ULTRA… revisa repositorios y código actual, no te bases únicamente en documentación o en el ADR»; verificar propiedad única, eliminación de esqueletos, contratos/integraciones, riesgos operativos; separar hechos/hallazgos/supuestos; detenerse y esperar decisión. |
 | **Revisado** | `CRM-WHATSPOWER` commit `ebad987` (main, checkout local del sandbox, con la Parte A y el propio ADR-001 ya entregados). `WHATSPOWER` (2A) y `WHATSPOWER-ULTRA` (2B) **clonados de `github.com/ALBRA8` en esta sesión** (shallow `--depth 5`, sin modificar nada): 2A @ `6a13578`, 2B @ `4abc7d1`. |
 | **Método** | (1) Análisis estático de los tres árboles (grep/lectura de cada módulo relevante). (2) **Ejecución real de las suites de pruebas de los tres repos en el sandbox** (Node v24.22.3, sin red salvo GitHub para clonar; transporte simulado; `SENT=0`). (3) Cruce afirmación por afirmación del ADR-001 contra el código. No se inspectó AGENTE-GENERAL ni CRM-ALBRA en esta revisión (fuera del encargo). |
@@ -265,4 +266,6 @@ El CRM centraliza credenciales (cifradas) y llaves; 2A guarda hashes de servicio
 
 ---
 
-**Este informe no ejecuta ninguna acción del ADR-001. La Parte C sigue bloqueada y el ADR sigue siendo PROPUESTA. La siguiente acción corresponde al propietario: aprobar, aprobar con las enmiendas de la §10, o corregir el alcance.**
+**Este informe no ejecutó ninguna acción del ADR-001. La Parte C siguió bloqueada y el ADR seguía siendo PROPUESTA al cierre de la auditoría. La siguiente acción correspondía al propietario: aprobar, aprobar con las enmiendas de la §10, o corregir el alcance.**
+
+**Actualización 2026-12-01:** decisión del propietario — **APROBADO con las enmiendas de la §10** (DECISION_LOG D-039). El párrafo anterior se conserva como registro histórico del estado al cierre de la auditoría; el estado vigente está en el ADR (`01_DECISIONS/ADR-001_PROPIEDAD_UNICA.md`, §7).

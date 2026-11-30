@@ -9,7 +9,7 @@
 | A-005 | WHATSPOWER-ULTRA | Motor de campañas: locks JIT, supresión, pacing, anti-replay; sin LICENSE | COMPLETADA (2026-11-26) | ídem |
 | A-006 | AGENTE-GENERAL (albra-seed) | Cerebro: FastAPI, memoria, skills, MCP, HITL, firewall; sin org_id nativo | COMPLETADA (2026-11-26) | ídem |
 | A-007 | Monorepo WhatsPower — etapa 1 | Estructura, contratos, tenant, servicios, infra, verificación typecheck/lint/test/build | COMPLETADA (2026-11-27) | `08_SESSIONS/SESSION_2026-11-27_FASE4_ETAPA1.md` + `05_TESTS/TEST_INDEX.md` |
-| A-012 | Revisión técnica del ADR-001 (2A/2B clonados y código real verificado) | Motores reales de WHATSPOWER/ULTRA, propiedad única, esqueletos, contratos, riesgos; suites 2A 304/304, 2B 239/239, contracts 49/49, agent-gateway 11+8sk, fronteras 9/9 | COMPLETADA (2026-12-01) | `04_AUDITS/AUDIT_ADR001_REVISION_TECNICA.md` |
+| A-012 | Revisión técnica del ADR-001 (2A/2B clonados y código real verificado) | Motores reales de WHATSPOWER/ULTRA, propiedad única, esqueletos, contratos, riesgos; suites 2A 304/304, 2B 239/239, contracts 49/49, agent-gateway 11+8sk, fronteras 9/9 | COMPLETADA (2026-12-01) — resultado: **ADR-001 APROBADO con sus enmiendas §10 (D-039)** | `04_AUDITS/AUDIT_ADR001_REVISION_TECNICA.md` |
 
 ## Auditorías pendientes
 

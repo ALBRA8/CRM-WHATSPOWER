@@ -31,3 +31,14 @@ Los 15 archivos que antes usaban `resolveInstanceOrg` a mano hoy llaman a `resol
 15. `apps/web/src/app/api/bot/typing/route.ts`
 
 Pruebas: `tests/unit/resolucion-org.test.ts` (estrategia) + `tests/unit/instance-org.test.ts` (regresión del default). El doctor (`pnpm doctor`) informa el modo activo en «Organizaciones (instancia)».
+
+## 2. Ejecución del ADR-001 (PARTE B aprobada) — ABIERTO (2026-12-01)
+
+**Estado:** el ADR-001 quedó APROBADO con las enmiendas de la revisión A-012 §10 (D-039). La DECISIÓN está aprobada; la EJECUCIÓN de ninguna fase ha comenzado — cada fase se ordena de forma expresa.
+
+1. **Fase B1 (este repo, requiere orden expresa):** tablas `contact_consent`, `contact_suppression` y `conversation_lock` (migraciones aditivas org-scoped, RLS dinámica D-019 sin tocar políticas); superficie por `/api/bot/*` + API v1 con `resolveOrganizacion` (D-035); doctor informando la nueva superficie; nada de 2A/2B cambia todavía.
+2. **Fase B2 = Parte C (`CrmPort`):** conserva SU APROBACIÓN SEPARADA según §5 del ADR — no se ejecuta ni se detallan planes hasta que el propietario la apruebe expresamente.
+3. **Fases B3 (2A) y B4 (2B):** transporte/IA/triggers y checks JIT por el CRM; los borrados «al final» solo con paridad demostrada (criterio §5 del ADR, intacto).
+4. **Verificaciones abiertas de A-012 §11 (P-1..P-5):** E2E tri-servicio (corresponde a la Parte C), lado AGENTE-GENERAL de `/api/bot/*` y `/api/bot/llm`, throughput de `/api/bot/messages` para ritmo de campañas, escala SQLite de 2A/2B en producción, historia completa de los repos externos.
+5. **Riesgo de transición vigente hasta B4 (H-05):** dos fuentes de consentimiento/supresión conviven sin sincronización entre 2A y 2B; cortes solo por fase con paridad demostrada.
+6. **Higiene pendiente menor:** al regenerar dependencias en un entorno con pnpm, verificar que el lockfile sigue sin los importers de `services/flows`/`services/campaigns` (E-7 ya ejecutada).

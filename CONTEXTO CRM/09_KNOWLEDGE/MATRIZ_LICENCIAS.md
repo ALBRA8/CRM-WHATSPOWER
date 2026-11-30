@@ -22,7 +22,7 @@
 | `CRM-WHATSAPP` | `LICENSE` (texto MIT completo) + `"license": "MIT"` | **MIT** | Agustín Medina — AILINK (2026) | Ídem MIT | ✅ Verificado |
 | `CRM-ALBRA` v0.2.1 | **Sin `LICENSE`**; `package.json` **sin campo `license`**; landing dice «Todos los derechos reservados» | **Ninguna — todos los derechos reservados** | ALBRA / ALBRA GROUP (presunto, según contenido y contexto del ecosistema) | **Prohibida cualquier reutilización sin autorización expresa por escrito del titular** | ✅ Verificado |
 | `WHATSPOWER` | `LICENSE` (texto MIT completo) + `"license": "MIT", "author": "ALBRA"` | **MIT** | ALBRA (2026) | Ídem MIT | ✅ Verificado |
-| `WHATSPOWER-ULTRA` | **Sin `LICENSE`**; `package.json` `"private": true` **sin campo `license`** | **Ninguna — todos los derechos reservados** | ALBRA / ALBRA GROUP (presunto) | **Prohibida cualquier reutilización sin autorización expresa por escrito del titular** | ✅ Verificado |
+| `WHATSPOWER-ULTRA` | ~~Sin `LICENSE`~~ → **ACTUALIZADO 2026-12-01 (A-012/H-08): `LICENSE` MIT completo + `"license": "MIT"`, Copyright (c) 2026 ALBRA** | ~~Ninguna~~ → **MIT** | ALBRA (2026) | Ídem MIT (conservar aviso de copyright y licencia en el producto derivado) | ✅ Verificado en clon `4abc7d1` (A-012) |
 | `AGENTE-GENERAL` v1.0.0 | `LICENSE` (MIT) + `pyproject.toml` `license = {text = "MIT"}` + `THIRD_PARTY_NOTICES.md` | **MIT** + terceros declarados | ALBRA (2026); OpenClaw Foundation para el código adaptado | Ídem MIT + mantener `THIRD_PARTY_NOTICES.md` | ✅ Verificado |
 
 ## 3. Hallazgo crítico: dos repositorios sin licencia
@@ -36,6 +36,8 @@
 | **C. Exclusión** | La capacidad se reconstruye desde cero con diseño propio, sin referencia al código | Último recurso pieza a pieza |
 
 **Regla adoptada para este proyecto:** mientras no exista el archivo LICENSE o la autorización escrita, el código de `CRM-ALBRA` y `WHATSPOWER-ULTRA` se trata como **especificación de solo lectura** (se puede describir su comportamiento, no copiar su texto). El plan de construcción (Fases 4-9) trabaja así por defecto; si el titular licencia, las fases de `WHATSPOWER`/`ULTRA` pueden acelerarse reutilizando el motor MIT-compatible.
+
+> **ACTUALIZACIÓN 2026-12-01 (H-08, revisión A-012; registrada en D-039):** `WHATSPOWER-ULTRA` fue licenciado **MIT** por el titular (archivo `LICENSE` + campo `license` en `package.json`; verificado en el clon `4abc7d1`). La regla de arriba queda VIGENTE solo para `CRM-ALBRA` (congelado, D-008 — especificación de solo lectura). El hallazgo F-003 y el bloqueo L2 quedan **SUPERADOS**: el plan del ADR-001 (fases B3/B4) puede PORTAR código de 2A/2B con atribución en `THIRD_PARTY_NOTICES`, sin reconstrucción clean-room.
 
 > Nota operativa: ambos repos están bajo la organización `ALBRA8` y coinciden en autoría con los repos ya licenciados MIT (`WHATSPOWER`, `AGENTE-GENERAL`). La probabilidad de obtener licencia es alta; la decisión formal y escrita es de los titulares y **queda registrada como acción pendiente de esta fase** (ver `ROADMAP_CONSTRUCCION.md`, Fase 1).
 
@@ -80,7 +82,7 @@ El núcleo se construye sobre el stack de VOCERO. Las licencias de las dependenc
 | CRM-WHATSAPP | Sí | MIT conservado | Patrones y piezas acotadas (instalador, resolver de presets); aviso MIT |
 | CRM-ALBRA | **No (sin licencia)** | Hasta autorización o licencia del titular | Solo como especificación funcional citada |
 | WHATSPOWER | Sí | MIT conservado | Servicio independiente casi íntegro; aviso MIT |
-| WHATSPOWER-ULTRA | **No (sin licencia)** | Hasta autorización o licencia del titular | Especificación funcional; si se licencia, motor reutilizable |
+| WHATSPOWER-ULTRA | **Sí** (ACTUALIZADO 2026-12-01: MIT, H-08) | MIT conservado; aviso en `THIRD_PARTY_NOTICES` | Servicio independiente de campañas; el ADR-001 aprobado (D-039) fija qué se porta y qué se retira por fase |
 | AGENTE-GENERAL | Sí | MIT + aviso OpenClaw | Servicio independiente **sin modificar**; integración solo por contratos |
 
 ## 7. Procedencia y riesgos documentados
@@ -97,7 +99,7 @@ El núcleo se construye sobre el stack de VOCERO. Las licencias de las dependenc
 | Núcleo CRM (dominios, bandeja, pipeline, agenda, laboratorio) | Propio derivado | vocero-crm (MIT) adaptado | Licencia propia del producto | Titular del nuevo producto |
 | Adaptador CRM↔AGENTE-GENERAL | Propio nuevo | — | Propia | Titular del nuevo producto |
 | Motor de flujos (WHATSPOWER) | Tercero propio (MIT) | ALBRA | MIT conservado en su servicio | ALBRA |
-| Motor de campañas (ULTRA) | Tercero propio (**sin licencia → pendiente**) | ALBRA | Pendiente de licencia o clean-room | ALBRA |
+| Motor de campañas (ULTRA) | Tercero propio (**MIT desde 2026-12-01**, H-08) | ALBRA | MIT conservado en su servicio | ALBRA |
 | Motor de inteligencia | Tercero propio (MIT) | ALBRA (albra-seed) | MIT conservado en su servicio | ALBRA |
 | Perfiles/presets sectoriales | Propio nuevo (contenido original) | Inspirado funcionalmente en CRM-WHATSAPP | Propia | Titular del nuevo producto |
 | Tipografías | Tercero (OFL) | Archivo, Inter, IBM Plex… | OFL conservada | Autores de las fuentes |
@@ -127,7 +129,7 @@ THIRD_PARTY_NOTICES (fragmento inicial, se completa en Fase 4 con el lockfile)
 
 | # | Acción | Responsable | Estado |
 |---|---|---|---|
-| 1 | Añadir `LICENSE` (MIT) a `ALBRA8/CRM-ALBRA` y `ALBRA8/WHATSPOWER-ULTRA`, o autorización escrita de uso al nuevo producto | Titular ALBRA | Pendiente — bloquea solo la reutilización de código, no el plan clean-room |
+| 1 | Añadir `LICENSE` (MIT) a `ALBRA8/CRM-ALBRA`, o autorización escrita de uso al nuevo producto | Titular ALBRA | **WHATSPOWER-ULTRA: RESUELTA (MIT, H-08, 2026-12-01).** CRM-ALBRA: pendiente — solo afecta a la reutilización de su código (repo congelado, D-008) |
 | 2 | Rotar el PAT compartido documentado en `CRM-ALBRA/OWNER_TODO.md` | Titular ALBRA | Pendiente (independiente de este proyecto) |
 | 3 | Confirmar titularidad exacta de `vocero-crm` y de `CRM-WHATSAPP` (individual: Kevin Belier, Agustín Medina/AILINK) y autorización de uso comercial si se requiere más allá de MIT | Dirección del proyecto | MIT ya permite uso comercial — acción de cortesía/registro |
 | 4 | Generar `THIRD_PARTY_NOTICES.md` del producto desde lockfiles y publicarlo en el nuevo repositorio | Equipo de construcción (Fase 4) | Programado |

@@ -1,7 +1,7 @@
 # PROJECT STATE — CRM WhatsPower
 
-**Estado unificado:** FASE 4 COMPLETADA (S4.1-S4.4) + F5 ENTREGADA + **CIERRE OPERATIVO POST-F5 ENTREGADO** (validación ampliada y controles del puente re-verificados; sin activación pública: pendiente de aprobación expresa del propietario).
-**Última actualización:** 2026-11-28 (rebrand completo a «CRM WhatsPower», decisión D-030).
+**Estado unificado:** FASE 4 COMPLETADA (S4.1-S4.4) + F5 ENTREGADA + CIERRE OPERATIVO POST-F5 ENTREGADO (sin activación pública: pendiente de aprobación expresa del propietario) + **PARTE B APROBADA: ADR-001 propiedad única APROBADO con enmiendas (D-039, 2026-12-01); fases B1-B4 SIN EJECUTAR, a la espera de orden expresa**.
+**Última actualización:** 2026-12-01 (aprobación del ADR-001 con las enmiendas de la revisión A-012 §10, decisión D-039).
 **Fuente:** ejecución real en sandbox de construcción + documentos rectores de F0-F3.
 
 ## Estado por fase
@@ -16,6 +16,7 @@
 | F5 Preparación producción | **ENTREGADA 2026-11-28 — sin exposición pública** | `ENTREGA_F5.md`: rol runtime verificado 24/24 (D-025), backplane SSE 6/6 (D-024, A1 cerrado), backups+restauración 5/5 y persistencia/crash PASS (D-026), checklist del puente (D-028), secretos (infra/SECRETOS.md), observabilidad; suite 1.825/1.825, batería 26/26, cerebro 821 |
 | Cierre operativo post-F5 | **ENTREGADO 2026-11-28 — informe para aprobación expresa** | `ENTREGA_CIERRE_POSTF5.md` + commit `dc7d153`: R11 primera ejecución real 11/11 (ráfaga 700 sin OOM); controles del puente frescos (runtime 24/24, SSE 6/6, respaldo→restauración 5/5, persistencia/crash PASS, adaptador↔cerebro real `7f6e908` 19/19); contabilidad honesta: 270+11 = 281 checks con evidencia individual, 0 FAIL; estados publicados conservados (`ff691d9`/`7f6e908`) |
 | Rebrand CRM WhatsPower | **COMPLETADO 2026-11-28** | D-030: renombrado completo (383 archivos + 4 rutas vía `git mv`); verificación del nombre anterior: 0 coincidencias en el árbol rastreado; sin reescritura de historial; cerebro `7f6e908` intacto; sesión `SESSION_2026-11-28-c_REBRAND_CRM_WHATSPOWER.md` |
+| PARTE B — ADR-001 propiedad única (3 niveles) | **APROBADO CON ENMIENDAS (2026-12-01, D-039) — SIN EJECUTAR** | ADR `01_DECISIONS/ADR-001_PROPIEDAD_UNICA.md` (estado APROBADA + §7 traza E-1..E-8) + revisión `04_AUDITS/AUDIT_ADR001_REVISION_TECNICA.md` (2A 304/304, 2B 239/239, contracts 49/49, agent-gateway 11+8sk, fronteras 9/9); higiene E-7/H-06 del lockfile ejecutada |
 | F6-F12 | PENDIENTES | F6 requiere autorización expresa de activación + host de despliegue (≥8 GB para E2E completo) |
 
 ## Hito Fase 4 — etapa 1 (2026-11-27)
@@ -31,7 +32,7 @@
 
 ## Bloqueadores
 
-- **L1/L2 (licencias):** CRM-ALBRA y WHATSPOWER-ULTRA sin respuesta de licencia. Mitigación vigente: cero código copiado; solo especificaciones. El bloqueo legal debe resolverse antes de F9.
+- **L1/L2 (licencias): ACTUALIZADO 2026-12-01 (H-08, D-039)** — WHATSPOWER y WHATSPOWER-ULTRA son MIT (F-003/L2 superados; portar código con atribución ya es decisión de negocio, no legal). Resta solo CRM-ALBRA sin licencia (congelado, D-008: especificación sí, código no).
 - **O1 (operación): RESUELTO EN F5** — backups automáticos programables + ciclo de restauración verificado (5/5) y persistencia/crash PASS; programación por cron/systemd documentada (D-026).
 - **A1 (SSE mono-instancia): RESUELTO EN F5** — backplane LISTEN/NOTIFY (`SSE_BACKPLANE=postgres`) probado contra PostgreSQL real 6/6; `off` por defecto conserva el comportamiento de una instancia (D-024).
 
@@ -40,6 +41,8 @@
 **CIERRE POST-F5 ENTREGADO** (2026-11-28, commit `dc7d153`): F5 conservada (`ff691d9` byte-a-byte; cerebro `7f6e908` sin cambios) y validación ampliada con evidencia real: E2E R11 ejecutado por primera vez **11/11 OK, 0 FAIL** (ráfaga de 700 peticiones sin OOM; en S4.3/S4.4/F5 la corrida continua moría por OOM antes de R11); controles del puente re-ejecutados frescos — rol runtime 24/24, backplane SSE 6/6, ciclo respaldo→restauración 5/5, persistencia/crash PASS, adaptador↔cerebro real 19/19; contabilidad honesta del total de checks (total dinámico; **281 checks con evidencia individual, 0 FAIL acumulado**; «302/302» exige corrida continua completa en host ≥8 GB). Dos hallazgos de entorno documentados, sin defectos de producto (`ENTREGA_CIERRE_POSTF5.md`).
 
 **Pendiente antes de activar para clientes** (requiere autorización expresa del propietario): aprobación del informe de cierre; corrida E2E continua completa (302) en el host de despliegue ≥8 GB; checklist del puente (D-028) ejecutado en el despliegue real con secretos gestionados en el entorno; decisión de activación comercial.
+
+**PARTE B (2026-12-01):** ADR-001 APROBADO por el propietario con las enmiendas de la revisión A-012 §10 (D-039). El plan §5 del ADR queda aprobado pero NINGUNA fase se ha ejecutado: la Fase B1 (consentimiento/supresión/locks en el CRM) espera orden expresa; B2/Parte C (`CrmPort`) conserva su aprobación separada. Higiene E-7/H-06 ejecutada (lockfile sin importers obsoletos); premisa legal H-08 registrada en `MATRIZ_LICENCIAS.md`.
 
 ## Despliegue por cliente (`ALLOW_SIGNUP=false` y alcance de `resolveInstanceOrg`)
 
