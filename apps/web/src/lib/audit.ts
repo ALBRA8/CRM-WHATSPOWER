@@ -29,6 +29,13 @@ export const ACCIONES_AUDIT = {
   rolCambiado: "team.role_changed",
   conversacionBorrada: "conversation.deleted",
   contactoBorrado: "contact.deleted",
+  // B1 (ADR-001 §1) — consentimiento y supresión: decisiones del negocio
+  // con audit trail. Los candados de conversación NO se auditan: son
+  // operativos y de alta frecuencia (cada intento de despacho los toca);
+  // su historia vive en conversation_lock, no en la bitácora.
+  consentimientoFijado: "contact.consent_updated",
+  supresionAnadida: "contact.suppressed",
+  supresionQuitada: "contact.unsuppressed",
 } as const;
 
 export type ActorAudit = "user" | "api_key" | "agent" | "webhook" | "system";

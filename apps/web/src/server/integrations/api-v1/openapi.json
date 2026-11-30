@@ -65,28 +65,641 @@
     }
   },
   "paths": {
-    "/openapi.json": {
-      "get": {
-        "summary": "Este documento",
-        "description": "Sin llave. Solo existe para los negocios con la API encendida; para el resto, 404. `servers` trae la URL base real del negocio que lo pide.",
-        "security": [],
+    "/agent/preset": {
+      "post": {
+        "summary": "Cargar un rol de agente",
+        "description": "Permiso: configure. Carga un rol completo: REEMPLAZA las instrucciones y las reglas de escalado, y deja las herramientas del rol.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "role"
+                ],
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "calificador"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "El contrato OpenAPI 3.1"
+            "description": "`{ ok: true, role }`"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
     },
-    "/me": {
+    "/agent/profile": {
       "get": {
-        "summary": "Organización, llave, permisos y límites",
-        "description": "Permiso: read. Lo primero que conviene llamar para no adivinar.",
+        "summary": "Configuración del agente",
+        "description": "Permiso: configure. Nombre, tono, instrucciones, reglas de escalado, saludo, rol, herramientas, si está encendido y `reactivateAfterHours` (tras cuántas horas sin el equipo vuelve sola la IA; `null` = nunca). También dice si la IA del negocio está lista (`aiConfigured`, `aiMensaje`) y si la agenda existe en esta instancia (`agendaEnabled`).",
         "responses": {
           "200": {
-            "description": "`{ organization: {id, slug, name}, key: {id, name, prefix, last4}, scopes, capabilities, limits }`"
+            "description": "`{ profile: { enabled, name, tone, instructions, escalationRules, greeting, role, tools }, agendaEnabled, aiConfigured, aiMensaje }`"
           },
-          "401": {
+          "404": {
             "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "summary": "Cambiar la configuración del agente",
+        "description": "Permiso: configure. Solo los campos que mandes. Encender (`enabled: true`) exige un agente conectado y sano: si no, 409 `sin_cerebro`. Revisa antes `GET /agent/readiness`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean",
+                    "description": "Encender o apagar el agente"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "description": "Nombre del agente"
+                  },
+                  "tone": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500,
+                    "description": "Cómo habla"
+                  },
+                  "instructions": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 8000,
+                    "description": "Instrucciones: qué hace el negocio, cómo atender, qué ofrecer"
+                  },
+                  "escalationRules": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 4000,
+                    "description": "Cuándo pasar la conversación a una persona"
+                  },
+                  "greeting": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 1000,
+                    "description": "Saludo del primer mensaje"
+                  },
+                  "tools": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "ficha",
+                        "etapa",
+                        "agendar",
+                        "reprogramar",
+                        "salida",
+                        "escalar"
+                      ]
+                    },
+                    "description": "Lo que el agente puede hacer. `escalar` se guarda siempre."
+                  },
+                  "reactivateAfterHours": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 720,
+                    "description": "Cuándo vuelve la IA sola a una conversación en pausa: cuando el cliente escribe y el equipo lleva estas horas sin escribirle. `null` = nunca. Nunca vuelve tras hostilidad ni con una pausa manual con fecha vigente."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ ok: true }`"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/readiness": {
+      "get": {
+        "summary": "¿Está listo para contestar? Qué falta",
+        "description": "Permiso: configure. Cada paso (configuración del agente, IA, WhatsApp, el agente conectado, agenda) con su estado. `pendientes` trae solo lo que falta, cada uno con `explicacion`, `problema`, `enlaces` (URLs absolutas: la del proveedor, como https://openrouter.ai/settings/keys, y la pantalla exacta del CRM) y `api` (la ruta de esta API que lo resuelve, si la hay). Dale esos enlaces al usuario tal cual.",
+        "responses": {
+          "200": {
+            "description": "`{ steps, enabled, pendientes: { key, label, status, explicacion, problema, enlaces: { titulo, url }[], api }[] }`"
+          }
+        }
+      }
+    },
+    "/agent/simulate": {
+      "post": {
+        "summary": "Simular una conversación con el agente",
+        "description": "Permiso: configure. Le escribes al agente como si fueras un cliente y devuelve lo que contestó, con la configuración real del negocio y el agente que de verdad contesta (AGENTE-GENERAL u otro), por el mismo camino que el Laboratorio: una conversación de prueba que nunca toca WhatsApp y que se borra al terminar; una cita agendada es de prueba y no llega a ningún calendario. Cada simulación GASTA saldo del proveedor de IA del negocio. Funciona con el agente apagado, pero necesita uno conectado: si no, 409 `sin_cerebro` con `enlaces`. Cada turno espera la respuesta real (de 5 a 30 s; hasta 90 s antes de darlo por fallido). Máximo 10 simulaciones por minuto y una a la vez por negocio (409 `simulacion_en_curso`).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "turns"
+                ],
+                "properties": {
+                  "turns": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    },
+                    "description": "Lo que escribe el cliente, un mensaje por turno, en orden."
+                  },
+                  "history": {
+                    "type": "array",
+                    "maxItems": 40,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "role",
+                        "text"
+                      ],
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "customer",
+                            "agent"
+                          ]
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        }
+                      }
+                    },
+                    "description": "La conversación de antes (cliente y agente), si la hay."
+                  },
+                  "contactName": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "description": "Cómo se llama el cliente de prueba (por defecto «Cliente de prueba»)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ simulated: true, notice, turns: [{ customer, replies: string[], actions: [{ type: handoff, reason } | { type: stage, from, to } | { type: booking, scheduledAt, durationMinutes, status }], error: string | null, skipped?: \"handoff\" }] }`. Un turno sin `replies` ni `error` es un silencio del agente; `skipped: \"handoff\"` quiere decir que la conversación ya estaba con una persona."
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/ai": {
+      "get": {
+        "summary": "Estado del proveedor de IA",
+        "description": "Permiso: configure. Proveedor, modelo, estado y los últimos 4 de la llave. La llave NUNCA se lee. Si el entorno trae `OPENROUTER_*`, dice el respaldo que aplica mientras no haya nada guardado.",
+        "responses": {
+          "200": {
+            "description": "La misma vista de Ajustes → IA."
+          }
+        }
+      },
+      "put": {
+        "summary": "Guardar proveedor, modelo y llave de la IA",
+        "description": "Permiso: configure. La llave se guarda cifrada; la respuesta solo trae los últimos 4. Sin `token` solo cambia proveedor o modelo. Con OpenRouter la llave se crea en https://openrouter.ai/settings/keys. No hay DELETE por la API.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "provider",
+                  "model"
+                ],
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "openrouter",
+                      "openai_compatible"
+                    ]
+                  },
+                  "model": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "token": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 4096,
+                    "description": "La llave (sk-or-…)"
+                  },
+                  "baseUrl": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Obligatoria con `openai_compatible`"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "La vista de Ajustes → IA ya con lo guardado."
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/bookings": {
+      "get": {
+        "summary": "Citas en un rango",
+        "description": "Permiso: read. Solo si la agenda está encendida en la instancia. `from` y `to` van juntos, en formato AAAA-MM-DD y con 92 días como máximo; sin ellos, las próximas citas.",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ bookings: Booking[] }`"
+          }
+        }
+      },
+      "post": {
+        "summary": "Agendar una cita o bloquear un horario",
+        "description": "Permiso: operate.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "contactId",
+                      "startUtc"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "session"
+                      },
+                      "contactId": {
+                        "type": "string"
+                      },
+                      "conversationId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "startUtc": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "notes": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "attendeeEmail": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "email"
+                      },
+                      "reminderConsent": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "startUtc",
+                      "durationMinutes"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "block"
+                      },
+                      "startUtc": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "durationMinutes": {
+                        "type": "integer",
+                        "minimum": 5,
+                        "maximum": 600
+                      },
+                      "notes": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Cita creada"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/brain": {
+      "get": {
+        "summary": "Quién contesta",
+        "description": "Permiso: configure. El agente conectado (AGENTE-GENERAL u otro), si contesta y, si no, por qué (`sin_cerebro`, `apagado`, …). Se conecta en el despliegue con `BRAIN_DISPATCH_URL` y `BOT_API_KEY`; esta API no lo cambia. Nunca devuelve secretos.",
+        "responses": {
+          "200": {
+            "description": "El estado de «quién responde a tus clientes», el mismo de la pantalla Agente."
+          }
+        }
+      }
+    },
+    "/calendar/availability": {
+      "get": {
+        "summary": "Horarios libres",
+        "description": "Permiso: configure. Para revisar que la agenda quedó como se quería. Sin huecos: `{ slots: [] }`.",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ slots: { startUtc, endUtc, dayIso, dayLabel, time }[] }`"
+          }
+        }
+      }
+    },
+    "/calendar/settings": {
+      "get": {
+        "summary": "Ajustes de la agenda",
+        "description": "Permiso: configure. Horario semanal, duración de las citas, márgenes, anticipación, zona horaria y cómo se entrega la reunión (conector). Sin configurar, devuelve los valores por defecto. Nunca devuelve credenciales de Google o Zoom. Si la agenda no está encendida en esta instancia (`AGENDA=on`), 404.",
+        "responses": {
+          "200": {
+            "description": "`{ settings }`"
+          }
+        }
+      },
+      "put": {
+        "summary": "Cambiar la agenda",
+        "description": "Permiso: configure. Solo los campos que mandes. Los números fuera de rango se recortan y los intervalos mal escritos se descartan; una zona horaria desconocida es 422. Conectar Google o Zoom se hace en el CRM (Ajustes → Agenda), no aquí.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "weeklyHours": {
+                    "type": "object",
+                    "description": "Por día de la semana, lista de intervalos `{ start: \"09:00\", end: \"14:00\" }`. Usa las mismas claves que devuelve GET.",
+                    "additionalProperties": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "start": {
+                            "type": "string"
+                          },
+                          "end": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "slotMinutes": {
+                    "type": "number",
+                    "description": "Duración de cada cita"
+                  },
+                  "bufferMinutes": {
+                    "type": "number",
+                    "description": "Margen entre citas"
+                  },
+                  "minNoticeHours": {
+                    "type": "number",
+                    "description": "Anticipación mínima"
+                  },
+                  "maxDaysAhead": {
+                    "type": "number",
+                    "description": "Hasta cuántos días adelante se agenda"
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "description": "Zona IANA, p. ej. America/Mexico_City"
+                  },
+                  "connector": {
+                    "type": "string",
+                    "enum": [
+                      "enlace-fijo",
+                      "zoom",
+                      "google"
+                    ],
+                    "description": "Cómo se entrega la reunión"
+                  },
+                  "meetingLink": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Enlace fijo de reunión (con `enlace-fijo`)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ settings }`"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/consentimiento": {
+      "get": {
+        "summary": "Consultar consentimiento y supresión de un contacto",
+        "description": "Permiso: read. Fail-closed: sin consentimiento positivo explícito, `contactable:false`. Si la base falla: 503 con `contactable:false` — no enviar.",
+        "parameters": [
+          {
+            "name": "contacto",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "whatsapp",
+                "instagram",
+                "messenger",
+                "tiktok"
+              ],
+              "default": "whatsapp"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ ok, contacto, consentido, suprimido, contactable, consentFuente, consentActualizado }`"
+          },
+          "503": {
+            "description": "Base de datos no disponible"
+          }
+        }
+      },
+      "post": {
+        "summary": "Fijar la decisión de consentimiento (otorgar o revocar)",
+        "description": "Permiso: operate. Última decisión por (org, canal, contacto), con audit trail en el CRM.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "contacto",
+                  "consentido"
+                ],
+                "properties": {
+                  "contacto": {
+                    "type": "string",
+                    "description": "Llave de resolución del contacto (teléfono normalizado, `bsuid:<id>`, `ig:<IGSID>`)."
+                  },
+                  "channel": {
+                    "type": "string",
+                    "enum": [
+                      "whatsapp",
+                      "instagram",
+                      "messenger",
+                      "tiktok"
+                    ],
+                    "default": "whatsapp"
+                  },
+                  "consentido": {
+                    "type": "boolean"
+                  },
+                  "fuente": {
+                    "type": "string"
+                  },
+                  "nota": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decisión fijada; estado recalculado"
+          },
+          "422": {
+            "description": "Body inválido"
           }
         }
       }
@@ -271,7 +884,9 @@
             "description": "`esperando`: solo los clientes que esperan a una persona. Otro valor responde 422.",
             "schema": {
               "type": "string",
-              "enum": ["esperando"]
+              "enum": [
+                "esperando"
+              ]
             }
           }
         ],
@@ -475,32 +1090,118 @@
         }
       }
     },
-    "/pipeline/stages": {
+    "/knowledge": {
       "get": {
-        "summary": "Etapas del embudo",
-        "description": "Permiso: read.",
+        "summary": "Base de conocimiento",
+        "description": "Permiso: configure. Preguntas y respuestas (`qa`) y bloques de texto (`block`) que el agente consulta, en orden de creación.",
         "responses": {
           "200": {
-            "description": "`{ stages: Stage[] }`"
+            "description": "`{ entries: KbEntry[] }`"
           }
         }
       },
       "post": {
-        "summary": "Crear una etapa",
-        "description": "Permiso: configure. Se agrega al final del embudo.",
+        "summary": "Agregar conocimiento",
+        "description": "Permiso: configure. Una pregunta con su respuesta (`kind: \"qa\"`) o un bloque de texto (`kind: \"block\"`). Todo el conocimiento va en el contexto del agente: revisa `GET /knowledge/size` (avisa desde ~24.000 caracteres).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "question",
+                      "answer"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "qa"
+                      },
+                      "question": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "answer": {
+                        "type": "string",
+                        "maxLength": 4000
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "content"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "block"
+                      },
+                      "content": {
+                        "type": "string",
+                        "maxLength": 8000
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "`{ entry }`"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/knowledge/size": {
+      "get": {
+        "summary": "Tamaño del conocimiento",
+        "description": "Permiso: configure. Caracteres usados y desde cuántos conviene recortar (todo el conocimiento va en el contexto del agente).",
+        "responses": {
+          "200": {
+            "description": "`{ chars, warnAt, warning }`"
+          }
+        }
+      }
+    },
+    "/knowledge/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/id"
+        }
+      ],
+      "patch": {
+        "summary": "Editar conocimiento",
+        "description": "Permiso: configure. Solo los campos de su tipo: `question`/`answer` en una `qa`, `content` en un `block`.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "name"
-                ],
                 "properties": {
-                  "name": {
+                  "question": {
                     "type": "string",
-                    "maxLength": 60
+                    "maxLength": 500
+                  },
+                  "answer": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "content": {
+                    "type": "string",
+                    "maxLength": 8000
                   }
                 }
               }
@@ -508,10 +1209,32 @@
           }
         },
         "responses": {
-          "201": {
-            "description": "`{ stage }`"
+          "200": {
+            "description": "`{ entry }`"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
           },
           "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Borrar conocimiento",
+        "description": "Permiso: configure.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "`{ deleted: true }`"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -597,124 +1320,105 @@
         }
       }
     },
-    "/bookings": {
+    "/lock": {
       "get": {
-        "summary": "Citas en un rango",
-        "description": "Permiso: read. Solo si la agenda está encendida en la instancia. `from` y `to` van juntos, en formato AAAA-MM-DD y con 92 días como máximo; sin ellos, las próximas citas.",
+        "summary": "Estado del candado de una conversación",
+        "description": "Permiso: read. Lease: `leaseUntil` vencido = libre.",
         "parameters": [
           {
-            "name": "from",
+            "name": "conversationId",
             "in": "query",
+            "required": true,
             "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "to",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date"
+              "type": "string"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "`{ bookings: Booking[] }`"
+            "description": "`{ ok, conversationId, locked, holder, leaseUntil }`"
+          },
+          "404": {
+            "description": "Conversación no encontrada"
           }
         }
       },
       "post": {
-        "summary": "Agendar una cita o bloquear un horario",
-        "description": "Permiso: operate.",
+        "summary": "Adquirir o renovar el candado (UN dueño por hilo)",
+        "description": "Permiso: operate. Atómico: gana quien llega a un candado libre, vencido o propio. 409 `lock_held` = no enviar por ese hilo.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "object",
-                    "required": [
-                      "kind",
-                      "contactId",
-                      "startUtc"
-                    ],
-                    "properties": {
-                      "kind": {
-                        "const": "session"
-                      },
-                      "contactId": {
-                        "type": "string"
-                      },
-                      "conversationId": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "startUtc": {
-                        "type": "string",
-                        "format": "date-time"
-                      },
-                      "notes": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "attendeeEmail": {
-                        "type": [
-                          "string",
-                          "null"
-                        ],
-                        "format": "email"
-                      },
-                      "reminderConsent": {
-                        "type": "boolean"
-                      }
-                    }
+                "type": "object",
+                "required": [
+                  "conversationId",
+                  "holder"
+                ],
+                "properties": {
+                  "conversationId": {
+                    "type": "string"
                   },
-                  {
-                    "type": "object",
-                    "required": [
-                      "kind",
-                      "startUtc",
-                      "durationMinutes"
-                    ],
-                    "properties": {
-                      "kind": {
-                        "const": "block"
-                      },
-                      "startUtc": {
-                        "type": "string",
-                        "format": "date-time"
-                      },
-                      "durationMinutes": {
-                        "type": "integer",
-                        "minimum": 5,
-                        "maximum": 600
-                      },
-                      "notes": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      }
-                    }
+                  "holder": {
+                    "type": "string"
+                  },
+                  "ttlSegundos": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3600
                   }
-                ]
+                }
               }
             }
           }
         },
         "responses": {
-          "201": {
-            "description": "Cita creada"
+          "200": {
+            "description": "`{ ok, locked:true, holder, leaseUntil, acquiredAt, renovado }`"
+          },
+          "404": {
+            "description": "Conversación no encontrada"
           },
           "409": {
-            "$ref": "#/components/responses/Error"
+            "description": "Candado vivo de otro dueño"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Liberar el candado",
+        "description": "Permiso: operate. Solo el holder vivo puede liberarlo.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "conversationId",
+                  "holder"
+                ],
+                "properties": {
+                  "conversationId": {
+                    "type": "string"
+                  },
+                  "holder": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ ok, locked:false }`"
+          },
+          "404": {
+            "description": "Conversación no encontrada"
+          },
+          "409": {
+            "description": "Lo retiene otro dueño"
           }
         }
       }
@@ -770,130 +1474,45 @@
         }
       }
     },
-    "/agent/profile": {
+    "/me": {
       "get": {
-        "summary": "Configuración del agente",
-        "description": "Permiso: configure. Nombre, tono, instrucciones, reglas de escalado, saludo, rol, herramientas, si está encendido y `reactivateAfterHours` (tras cuántas horas sin el equipo vuelve sola la IA; `null` = nunca). También dice si la IA del negocio está lista (`aiConfigured`, `aiMensaje`) y si la agenda existe en esta instancia (`agendaEnabled`).",
+        "summary": "Organización, llave, permisos y límites",
+        "description": "Permiso: read. Lo primero que conviene llamar para no adivinar.",
         "responses": {
           "200": {
-            "description": "`{ profile: { enabled, name, tone, instructions, escalationRules, greeting, role, tools }, agendaEnabled, aiConfigured, aiMensaje }`"
+            "description": "`{ organization: {id, slug, name}, key: {id, name, prefix, last4}, scopes, capabilities, limits }`"
           },
-          "404": {
+          "401": {
             "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "summary": "Este documento",
+        "description": "Sin llave. Solo existe para los negocios con la API encendida; para el resto, 404. `servers` trae la URL base real del negocio que lo pide.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "El contrato OpenAPI 3.1"
+          }
+        }
+      }
+    },
+    "/pipeline/stages": {
+      "get": {
+        "summary": "Etapas del embudo",
+        "description": "Permiso: read.",
+        "responses": {
+          "200": {
+            "description": "`{ stages: Stage[] }`"
           }
         }
       },
-      "put": {
-        "summary": "Cambiar la configuración del agente",
-        "description": "Permiso: configure. Solo los campos que mandes. Encender (`enabled: true`) exige un agente conectado y sano: si no, 409 `sin_cerebro`. Revisa antes `GET /agent/readiness`.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "enabled": {
-                    "type": "boolean",
-                    "description": "Encender o apagar el agente"
-                  },
-                  "name": {
-                    "type": "string",
-                    "maxLength": 60,
-                    "description": "Nombre del agente"
-                  },
-                  "tone": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "maxLength": 500,
-                    "description": "Cómo habla"
-                  },
-                  "instructions": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "maxLength": 8000,
-                    "description": "Instrucciones: qué hace el negocio, cómo atender, qué ofrecer"
-                  },
-                  "escalationRules": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "maxLength": 4000,
-                    "description": "Cuándo pasar la conversación a una persona"
-                  },
-                  "greeting": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "maxLength": 1000,
-                    "description": "Saludo del primer mensaje"
-                  },
-                  "tools": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "enum": [
-                        "ficha",
-                        "etapa",
-                        "agendar",
-                        "reprogramar",
-                        "salida",
-                        "escalar"
-                      ]
-                    },
-                    "description": "Lo que el agente puede hacer. `escalar` se guarda siempre."
-                  },
-                  "reactivateAfterHours": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ],
-                    "minimum": 1,
-                    "maximum": 720,
-                    "description": "Cuándo vuelve la IA sola a una conversación en pausa: cuando el cliente escribe y el equipo lleva estas horas sin escribirle. `null` = nunca. Nunca vuelve tras hostilidad ni con una pausa manual con fecha vigente."
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ ok: true }`"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "422": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/agent/readiness": {
-      "get": {
-        "summary": "¿Está listo para contestar? Qué falta",
-        "description": "Permiso: configure. Cada paso (configuración del agente, IA, WhatsApp, el agente conectado, agenda) con su estado. `pendientes` trae solo lo que falta, cada uno con `explicacion`, `problema`, `enlaces` (URLs absolutas: la del proveedor, como https://openrouter.ai/settings/keys, y la pantalla exacta del CRM) y `api` (la ruta de esta API que lo resuelve, si la hay). Dale esos enlaces al usuario tal cual.",
-        "responses": {
-          "200": {
-            "description": "`{ steps, enabled, pendientes: { key, label, status, explicacion, problema, enlaces: { titulo, url }[], api }[] }`"
-          }
-        }
-      }
-    },
-    "/agent/simulate": {
       "post": {
-        "summary": "Simular una conversación con el agente",
-        "description": "Permiso: configure. Le escribes al agente como si fueras un cliente y devuelve lo que contestó, con la configuración real del negocio y el agente que de verdad contesta (AGENTE-GENERAL u otro), por el mismo camino que el Laboratorio: una conversación de prueba que nunca toca WhatsApp y que se borra al terminar; una cita agendada es de prueba y no llega a ningún calendario. Cada simulación GASTA saldo del proveedor de IA del negocio. Funciona con el agente apagado, pero necesita uno conectado: si no, 409 `sin_cerebro` con `enlaces`. Cada turno espera la respuesta real (de 5 a 30 s; hasta 90 s antes de darlo por fallido). Máximo 10 simulaciones por minuto y una a la vez por negocio (409 `simulacion_en_curso`).",
+        "summary": "Crear una etapa",
+        "description": "Permiso: configure. Se agrega al final del embudo.",
         "requestBody": {
           "required": true,
           "content": {
@@ -901,338 +1520,24 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "turns"
+                  "name"
                 ],
                 "properties": {
-                  "turns": {
-                    "type": "array",
-                    "minItems": 1,
-                    "maxItems": 10,
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 2000
-                    },
-                    "description": "Lo que escribe el cliente, un mensaje por turno, en orden."
-                  },
-                  "history": {
-                    "type": "array",
-                    "maxItems": 40,
-                    "items": {
-                      "type": "object",
-                      "required": [
-                        "role",
-                        "text"
-                      ],
-                      "properties": {
-                        "role": {
-                          "type": "string",
-                          "enum": [
-                            "customer",
-                            "agent"
-                          ]
-                        },
-                        "text": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 2000
-                        }
-                      }
-                    },
-                    "description": "La conversación de antes (cliente y agente), si la hay."
-                  },
-                  "contactName": {
+                  "name": {
                     "type": "string",
-                    "maxLength": 80,
-                    "description": "Cómo se llama el cliente de prueba (por defecto «Cliente de prueba»)."
+                    "maxLength": 60
                   }
                 }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ simulated: true, notice, turns: [{ customer, replies: string[], actions: [{ type: handoff, reason } | { type: stage, from, to } | { type: booking, scheduledAt, durationMinutes, status }], error: string | null, skipped?: \"handoff\" }] }`. Un turno sin `replies` ni `error` es un silencio del agente; `skipped: \"handoff\"` quiere decir que la conversación ya estaba con una persona."
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "422": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/knowledge": {
-      "get": {
-        "summary": "Base de conocimiento",
-        "description": "Permiso: configure. Preguntas y respuestas (`qa`) y bloques de texto (`block`) que el agente consulta, en orden de creación.",
-        "responses": {
-          "200": {
-            "description": "`{ entries: KbEntry[] }`"
-          }
-        }
-      },
-      "post": {
-        "summary": "Agregar conocimiento",
-        "description": "Permiso: configure. Una pregunta con su respuesta (`kind: \"qa\"`) o un bloque de texto (`kind: \"block\"`). Todo el conocimiento va en el contexto del agente: revisa `GET /knowledge/size` (avisa desde ~24.000 caracteres).",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "oneOf": [
-                  {
-                    "type": "object",
-                    "required": [
-                      "kind",
-                      "question",
-                      "answer"
-                    ],
-                    "properties": {
-                      "kind": {
-                        "const": "qa"
-                      },
-                      "question": {
-                        "type": "string",
-                        "maxLength": 500
-                      },
-                      "answer": {
-                        "type": "string",
-                        "maxLength": 4000
-                      }
-                    }
-                  },
-                  {
-                    "type": "object",
-                    "required": [
-                      "kind",
-                      "content"
-                    ],
-                    "properties": {
-                      "kind": {
-                        "const": "block"
-                      },
-                      "content": {
-                        "type": "string",
-                        "maxLength": 8000
-                      }
-                    }
-                  }
-                ]
               }
             }
           }
         },
         "responses": {
           "201": {
-            "description": "`{ entry }`"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
+            "description": "`{ stage }`"
           },
           "422": {
             "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/knowledge/{id}": {
-      "parameters": [
-        {
-          "$ref": "#/components/parameters/id"
-        }
-      ],
-      "patch": {
-        "summary": "Editar conocimiento",
-        "description": "Permiso: configure. Solo los campos de su tipo: `question`/`answer` en una `qa`, `content` en un `block`.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "question": {
-                    "type": "string",
-                    "maxLength": 500
-                  },
-                  "answer": {
-                    "type": "string",
-                    "maxLength": 4000
-                  },
-                  "content": {
-                    "type": "string",
-                    "maxLength": 8000
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ entry }`"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "422": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      },
-      "delete": {
-        "summary": "Borrar conocimiento",
-        "description": "Permiso: configure.",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "`{ deleted: true }`"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/knowledge/size": {
-      "get": {
-        "summary": "Tamaño del conocimiento",
-        "description": "Permiso: configure. Caracteres usados y desde cuántos conviene recortar (todo el conocimiento va en el contexto del agente).",
-        "responses": {
-          "200": {
-            "description": "`{ chars, warnAt, warning }`"
-          }
-        }
-      }
-    },
-    "/calendar/settings": {
-      "get": {
-        "summary": "Ajustes de la agenda",
-        "description": "Permiso: configure. Horario semanal, duración de las citas, márgenes, anticipación, zona horaria y cómo se entrega la reunión (conector). Sin configurar, devuelve los valores por defecto. Nunca devuelve credenciales de Google o Zoom. Si la agenda no está encendida en esta instancia (`AGENDA=on`), 404.",
-        "responses": {
-          "200": {
-            "description": "`{ settings }`"
-          }
-        }
-      },
-      "put": {
-        "summary": "Cambiar la agenda",
-        "description": "Permiso: configure. Solo los campos que mandes. Los números fuera de rango se recortan y los intervalos mal escritos se descartan; una zona horaria desconocida es 422. Conectar Google o Zoom se hace en el CRM (Ajustes → Agenda), no aquí.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "weeklyHours": {
-                    "type": "object",
-                    "description": "Por día de la semana, lista de intervalos `{ start: \"09:00\", end: \"14:00\" }`. Usa las mismas claves que devuelve GET.",
-                    "additionalProperties": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "start": {
-                            "type": "string"
-                          },
-                          "end": {
-                            "type": "string"
-                          }
-                        }
-                      }
-                    }
-                  },
-                  "slotMinutes": {
-                    "type": "number",
-                    "description": "Duración de cada cita"
-                  },
-                  "bufferMinutes": {
-                    "type": "number",
-                    "description": "Margen entre citas"
-                  },
-                  "minNoticeHours": {
-                    "type": "number",
-                    "description": "Anticipación mínima"
-                  },
-                  "maxDaysAhead": {
-                    "type": "number",
-                    "description": "Hasta cuántos días adelante se agenda"
-                  },
-                  "timezone": {
-                    "type": "string",
-                    "description": "Zona IANA, p. ej. America/Mexico_City"
-                  },
-                  "connector": {
-                    "type": "string",
-                    "enum": [
-                      "enlace-fijo",
-                      "zoom",
-                      "google"
-                    ],
-                    "description": "Cómo se entrega la reunión"
-                  },
-                  "meetingLink": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "description": "Enlace fijo de reunión (con `enlace-fijo`)"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`{ settings }`"
-          },
-          "422": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/calendar/availability": {
-      "get": {
-        "summary": "Horarios libres",
-        "description": "Permiso: configure. Para revisar que la agenda quedó como se quería. Sin huecos: `{ slots: [] }`.",
-        "parameters": [
-          {
-            "name": "from",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "to",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "`{ slots: { startUtc, endUtc, dayIso, dayLabel, time }[] }`"
           }
         }
       }
@@ -1417,21 +1722,10 @@
         }
       }
     },
-    "/brain": {
-      "get": {
-        "summary": "Quién contesta",
-        "description": "Permiso: configure. El agente conectado (AGENTE-GENERAL u otro), si contesta y, si no, por qué (`sin_cerebro`, `apagado`, …). Se conecta en el despliegue con `BRAIN_DISPATCH_URL` y `BOT_API_KEY`; esta API no lo cambia. Nunca devuelve secretos.",
-        "responses": {
-          "200": {
-            "description": "El estado de «quién responde a tus clientes», el mismo de la pantalla Agente."
-          }
-        }
-      }
-    },
-    "/agent/preset": {
+    "/supresion": {
       "post": {
-        "summary": "Cargar un rol de agente",
-        "description": "Permiso: configure. Carga un rol completo: REEMPLAZA las instrucciones y las reglas de escalado, y deja las herramientas del rol.",
+        "summary": "Suprimir un contacto (baja / «no contactar»)",
+        "description": "Permiso: operate. Mientras la fila viva, el contacto NO es contactable aunque tenga consentimiento.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1439,14 +1733,38 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "role"
+                  "contacto"
                 ],
                 "properties": {
-                  "role": {
+                  "contacto": {
+                    "type": "string",
+                    "description": "Llave de resolución del contacto (teléfono normalizado, `bsuid:<id>`, `ig:<IGSID>`)."
+                  },
+                  "channel": {
                     "type": "string",
                     "enum": [
-                      "calificador"
-                    ]
+                      "whatsapp",
+                      "instagram",
+                      "messenger",
+                      "tiktok"
+                    ],
+                    "default": "whatsapp"
+                  },
+                  "motivo": {
+                    "type": "string",
+                    "enum": [
+                      "baja",
+                      "queja",
+                      "supresion",
+                      "error"
+                    ],
+                    "default": "baja"
+                  },
+                  "fuente": {
+                    "type": "string"
+                  },
+                  "nota": {
+                    "type": "string"
                   }
                 }
               }
@@ -1455,30 +1773,16 @@
         },
         "responses": {
           "200": {
-            "description": "`{ ok: true, role }`"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
+            "description": "`{ ok, contacto, suprimido:true, contactable:false }`"
           },
           "422": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/ai": {
-      "get": {
-        "summary": "Estado del proveedor de IA",
-        "description": "Permiso: configure. Proveedor, modelo, estado y los últimos 4 de la llave. La llave NUNCA se lee. Si el entorno trae `OPENROUTER_*`, dice el respaldo que aplica mientras no haya nada guardado.",
-        "responses": {
-          "200": {
-            "description": "La misma vista de Ajustes → IA."
+            "description": "Body inválido"
           }
         }
       },
-      "put": {
-        "summary": "Guardar proveedor, modelo y llave de la IA",
-        "description": "Permiso: configure. La llave se guarda cifrada; la respuesta solo trae los últimos 4. Sin `token` solo cambia proveedor o modelo. Con OpenRouter la llave se crea en https://openrouter.ai/settings/keys. No hay DELETE por la API.",
+      "delete": {
+        "summary": "Quitar la supresión",
+        "description": "Permiso: operate. No devuelve el consentimiento: si se revocó, hay que volver a otorgarlo.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1486,31 +1790,22 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "provider",
-                  "model"
+                  "contacto"
                 ],
                 "properties": {
-                  "provider": {
+                  "contacto": {
+                    "type": "string",
+                    "description": "Llave de resolución del contacto (teléfono normalizado, `bsuid:<id>`, `ig:<IGSID>`)."
+                  },
+                  "channel": {
                     "type": "string",
                     "enum": [
-                      "openrouter",
-                      "openai_compatible"
-                    ]
-                  },
-                  "model": {
-                    "type": "string",
-                    "maxLength": 200
-                  },
-                  "token": {
-                    "type": "string",
-                    "minLength": 8,
-                    "maxLength": 4096,
-                    "description": "La llave (sk-or-…)"
-                  },
-                  "baseUrl": {
-                    "type": "string",
-                    "format": "uri",
-                    "description": "Obligatoria con `openai_compatible`"
+                      "whatsapp",
+                      "instagram",
+                      "messenger",
+                      "tiktok"
+                    ],
+                    "default": "whatsapp"
                   }
                 }
               }
@@ -1519,10 +1814,10 @@
         },
         "responses": {
           "200": {
-            "description": "La vista de Ajustes → IA ya con lo guardado."
+            "description": "`{ ok, contacto, suprimido:false, contactable }`"
           },
           "422": {
-            "$ref": "#/components/responses/Error"
+            "description": "Body inválido"
           }
         }
       }

@@ -15,7 +15,7 @@
  *  5. Las 13 rutas bot congeladas en packages/contracts existen como archivos
  *     de ruta en apps/web (el contrato versionado se respeta).
  *  6. Los servicios satélite consumen @whatspower/contracts (no duplican contratos).
- *  7. El conteo de rutas API del núcleo sigue siendo el congelado (151).
+ *  7. El conteo de rutas API del núcleo sigue siendo el congelado (157 tras B1).
  *
  * PORTABILIDAD (pendiente 3): este vigía corre igual en Windows que en Linux.
  * Todo lo que sale de `join`/`relative` se normaliza a «/» antes de comparar
@@ -363,6 +363,13 @@ describe("fronteras: contratos versionados respetados", () => {
     // /api/adaptaciones/cotizaciones/[id], ambas 404 mudo sin
     // MODULO_COTIZACIONES. Su migración NO va aquí: journal propio en
     // migraciones-adaptaciones/cotizaciones/ (runner adaptacion-migrate.mjs).
-    expect(contar(join(WEB_ROOT, "src", "app", "api"))).toBe(151);
+    // 151 → 157 (B1, D-039/D-040 — superficie del dueño único de
+    // consentimiento/supresión/candados, ADR-001 §1):
+    // GET/POST /api/bot/consentimiento, POST/DELETE /api/bot/supresion,
+    // GET/POST/DELETE /api/bot/lock y sus equivalentes de API v1
+    // GET/POST /api/v1/consentimiento, POST/DELETE /api/v1/supresion,
+    // GET/POST/DELETE /api/v1/lock. Es la superficie que 2A/2B consumen
+    // desde la Fase B2 vía CrmPort (aprobación separada).
+    expect(contar(join(WEB_ROOT, "src", "app", "api"))).toBe(157);
   });
 });

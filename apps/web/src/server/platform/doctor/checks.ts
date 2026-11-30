@@ -2,7 +2,7 @@ import path from "node:path";
 import postgres from "postgres";
 import type { ZodIssue } from "zod";
 import { accesoPruebaActivo } from "@/lib/banderas";
-import { getDb, PG_CONNECTION_OPTIONS, schema } from "@/lib/db";
+import { getDb, getSql, PG_CONNECTION_OPTIONS, schema } from "@/lib/db";
 import { contarOrganizacionesReales } from "@/lib/db/instancia";
 import { scoped } from "@/lib/db/tenant";
 import { envSchema, safeParseEnv, type Env } from "@/lib/env";
@@ -704,5 +704,50 @@ export async function checkMediaBucket(env: Record<string, string | undefined>):
     label,
     detail: `${host}/${bucket} no acepta escrituras (${r.code}): los adjuntos se guardan en disco mientras tanto`,
     fix: "revisa que el bucket exista, la llave y su permiso de escritura, y la región (MinIO y R2: `auto` o `us-east-1`)",
+  };
+}
+
+/**
+ * B1 (ADR-001 §1, D-039/D-040) — informa la superficie nueva: las tres
+ * tablas del consentimiento/supresión/candados (migración 0037) y las seis
+ * rutas que las exponen. El CRM es el dueño ÚNICO de la capacidad; 2A/2B
+ * la consumen desde la Fase B2 vía CrmPort. Una tabla ausente es FAIL con
+ * el arreglo exacto: sin ella la condición de envío fail-closed no existe.
+ */
+export async function checkSuperficieConsentimiento(): Promise<CheckResult> {
+  const label = "Consentimiento, supresión y candados (B1)";
+  const tablas = ["contact_consent", "contact_suppression", "conversation_lock"] as const;
+  const sql = getSql();
+  const existentes: string[] = [];
+  for (const t of tablas) {
+    // El nombre viene de una lista fija del código, nunca de fuera.
+    const filas = await sql.unsafe(
+      `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1`,
+      [t]
+    );
+    if (filas.length > 0) existentes.push(t);
+  }
+  if (existentes.length < tablas.length) {
+    const faltan = tablas.filter((t) => !existentes.includes(t));
+    return {
+      status: "fail",
+      label,
+      detail: `faltan las tablas ${faltan.join(", ")}: la condición de envío fail-closed (consentimiento, supresión, candados) no existe todavía`,
+      fix: "aplica las migraciones: docker compose recrea la base con 0037 incluido, o pnpm migrate con la DATABASE_URL del despliegue",
+    };
+  }
+  const contar = async (t: string): Promise<number> => {
+    const filas = await sql.unsafe(`SELECT count(*)::int AS n FROM ${t}`);
+    return (filas[0] as { n: number } | undefined)?.n ?? 0;
+  };
+  const consent = await contar("contact_consent");
+  const supr = await contar("contact_suppression");
+  const locks = await contar("conversation_lock");
+  return {
+    status: "ok",
+    label,
+    detail:
+      `tablas 0037 presentes · contact_consent: ${consent} · contact_suppression: ${supr} · conversation_lock: ${locks} · ` +
+      "superficie: /api/bot/{consentimiento,supresion,lock} + /api/v1/{consentimiento,supresion,lock} (resolveOrganizacion D-035); consumo por 2A/2B desde la Fase B2 (CrmPort)",
   };
 }

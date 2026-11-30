@@ -158,7 +158,7 @@ describe("registrarAuditoria", () => {
     expect(err).toHaveBeenCalledWith(expect.stringContaining("action=x"));
   });
 
-  it("las acciones congeladas son las del pendiente 2", () => {
+  it("las acciones congeladas son las del pendiente 2 + B1 (D-039/D-040)", () => {
     expect(ACCIONES_AUDIT).toEqual({
       registro: "auth.signup",
       llaveCreada: "api_key.created",
@@ -167,6 +167,11 @@ describe("registrarAuditoria", () => {
       rolCambiado: "team.role_changed",
       conversacionBorrada: "conversation.deleted",
       contactoBorrado: "contact.deleted",
+      // B1 (ADR-001 §1): las decisiones de consentimiento y supresión
+      // dejan huella; los candados de conversación NO auditan (alta frecuencia).
+      consentimientoFijado: "contact.consent_updated",
+      supresionAnadida: "contact.suppressed",
+      supresionQuitada: "contact.unsuppressed",
     });
   });
 });

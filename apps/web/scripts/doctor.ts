@@ -21,6 +21,7 @@ import {
   checkMediaBucket,
   checkMediaDir,
   checkOrganizacionesInstancia,
+  checkSuperficieConsentimiento,
   checkWhatsApp,
   evaluateComposeEnv,
   evaluateEnv,
@@ -82,6 +83,9 @@ if (!env) {
   section("Adjuntos", [await checkMediaDir(env.MEDIA_DIR), ...(bucket ? [bucket] : [])]);
   if (db.status === "ok") {
     section("Organización", [await checkOrganizacionesInstancia()]);
+    // B1 (ADR-001 §1): la superficie del consentimiento/supresión/candados
+    // se informa junto al resto de la base — el dueño único se ve en el doctor.
+    section("Consentimiento y candados (B1)", [await checkSuperficieConsentimiento()]);
     section("WhatsApp", await checkWhatsApp());
     await getSql()
       .end({ timeout: 1 })
