@@ -266,6 +266,85 @@ export const lead = pgTable(
   ]
 );
 
+/* ============================================================
+ * Campos personalizados por organización (PARTE A.3, D-036)
+ *
+ * El equivalente multi-tenant de los custom fields de CRM-ALBRA: CADA
+ * organización define SUS campos (texto, número, fecha, booleano o una
+ * selección con sus propias opciones) sobre contactos o leads, sin tocar el
+ * esquema del producto. Los valores viven en su propia tabla (una fila por
+ * campo y entidad, upsert) para que la ficha de siempre no cambie de forma y
+ * la RLS dinámica cubra ambas tablas igual que el resto del dominio.
+ * ============================================================ */
+
+/**
+ * La definición: es de UNA organización, para UNA entidad (contact | lead) y
+ * con una clave estable por organización (única por org+entidad). Borrarla
+ * borra sus valores (cascade) — la ficha del negocio sigue intacta.
+ */
+export const customField = pgTable(
+  "custom_field",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** A qué entidad se ata el campo: `contact` o `lead`. */
+    entity: text("entity", { enum: ["contact", "lead"] }).notNull(),
+    /** Clave estable (API y storage): /^[a-z][a-z0-9_]{0,39}$/. */
+    clave: text("clave").notNull(),
+    /** Lo que ve la persona en la pantalla. */
+    etiqueta: text("etiqueta").notNull(),
+    /** texto | numero | fecha | booleano | seleccion */
+    tipo: text("tipo", {
+      enum: ["texto", "numero", "fecha", "booleano", "seleccion"],
+    })
+      .notNull()
+      .default("texto"),
+    /** Solo para `seleccion`: las opciones que acepta, en orden. */
+    opciones: text("opciones").array(),
+    /**
+     * Un campo requerido exige valor NO vacío al escribir (los que ya existen
+     * no se rellenan hacia atrás: quedan vacíos a la vista, no a medias).
+     */
+    requerido: boolean("requerido").notNull().default(false),
+    /** Orden en la pantalla, por organización. */
+    posicion: integer("posicion").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("custom_field_org_entity_clave_uq").on(t.organizationId, t.entity, t.clave),
+    index("custom_field_org_idx").on(t.organizationId),
+  ]
+);
+
+/**
+ * El valor: uno por (organización, campo, entidad). Se guarda CANÓNICO en
+ * texto (números y fechas validados al escribir); `null` = vacío, que es un
+ * estado honesto y distinto de "". La unicidad por organización a propósito:
+ * la RLS dinámica (D-019) cubre la tabla sin nada especial.
+ */
+export const customFieldValue = pgTable(
+  "custom_field_value",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    fieldId: text("field_id")
+      .notNull()
+      .references(() => customField.id, { onDelete: "cascade" }),
+    /** El id del contacto o del lead, según `entity` de la definición. */
+    entityId: text("entity_id").notNull(),
+    valor: text("valor"),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("custom_field_value_uq").on(t.organizationId, t.fieldId, t.entityId),
+    index("custom_field_value_org_idx").on(t.organizationId),
+  ]
+);
+
 /**
  * Bitácora de movimientos de etapa: append-only. Nada se actualiza ni se borra;
  * corregir un dato es agregar un movimiento nuevo.

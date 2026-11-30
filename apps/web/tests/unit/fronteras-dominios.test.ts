@@ -15,7 +15,7 @@
  *  5. Las 13 rutas bot congeladas en packages/contracts existen como archivos
  *     de ruta en apps/web (el contrato versionado se respeta).
  *  6. Los servicios satélite consumen @whatspower/contracts (no duplican contratos).
- *  7. El conteo de rutas API del núcleo sigue siendo el congelado (145).
+ *  7. El conteo de rutas API del núcleo sigue siendo el congelado (149).
  *
  * PORTABILIDAD (pendiente 3): este vigía corre igual en Windows que en Linux.
  * Todo lo que sale de `join`/`relative` se normaliza a «/» antes de comparar
@@ -334,7 +334,7 @@ describe("fronteras: contratos versionados respetados", () => {
     }
   });
 
-  it("el núcleo conserva exactamente 145 rutas API", () => {
+  it("el núcleo conserva exactamente 149 rutas API", () => {
     const contar = (dir: string): number => {
       let n = 0;
       for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -348,6 +348,11 @@ describe("fronteras: contratos versionados respetados", () => {
     // (la tarjeta de la segunda modalidad) y POST /api/webhooks/wa-qr (el
     // webhook privado del puente). Ambas responden 404 mudo sin las variables
     // del puente, así que la superficie real de una instancia sin QR no cambia.
-    expect(contar(join(WEB_ROOT, "src", "app", "api"))).toBe(145);
+    // 145 → 149 (A.3, D-036 — campos personalizados por organización):
+    // GET/POST /api/settings/custom-fields, PATCH/DELETE /api/settings/
+    // custom-fields/[id], GET/PUT /api/contacts/[id]/custom-fields y
+    // GET/PUT /api/pipeline/leads/[id]/custom-fields. Capacidad de base
+    // (siempre presente), catálogo y valores por organización.
+    expect(contar(join(WEB_ROOT, "src", "app", "api"))).toBe(149);
   });
 });

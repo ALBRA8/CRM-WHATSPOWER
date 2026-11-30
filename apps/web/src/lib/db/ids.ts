@@ -54,6 +54,9 @@ const prefixes = {
   iaVuelta: "iav",
   // 080 — la conexión por QR
   qrConnection: "qrc",
+  // A.3 (D-036) — campos personalizados por organización
+  customField: "cf",
+  customFieldValue: "cfv",
 } as const;
 
 export type IdKind = keyof typeof prefixes;

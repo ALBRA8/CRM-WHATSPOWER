@@ -253,6 +253,13 @@
       "when": 1795919148223,
       "tag": "0035_audit_log",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796071109029,
+      "tag": "0036_campos_personalizados",
+      "breakpoints": true
     }
   ]
 }
