@@ -15,7 +15,7 @@
  *  5. Las 13 rutas bot congeladas en packages/contracts existen como archivos
  *     de ruta en apps/web (el contrato versionado se respeta).
  *  6. Los servicios satélite consumen @whatspower/contracts (no duplican contratos).
- *  7. El conteo de rutas API del núcleo sigue siendo el congelado (149).
+ *  7. El conteo de rutas API del núcleo sigue siendo el congelado (151).
  *
  * PORTABILIDAD (pendiente 3): este vigía corre igual en Windows que en Linux.
  * Todo lo que sale de `join`/`relative` se normaliza a «/» antes de comparar
@@ -334,7 +334,7 @@ describe("fronteras: contratos versionados respetados", () => {
     }
   });
 
-  it("el núcleo conserva exactamente 149 rutas API", () => {
+  it("el núcleo conserva exactamente 151 rutas API", () => {
     const contar = (dir: string): number => {
       let n = 0;
       for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -353,6 +353,12 @@ describe("fronteras: contratos versionados respetados", () => {
     // custom-fields/[id], GET/PUT /api/contacts/[id]/custom-fields y
     // GET/PUT /api/pipeline/leads/[id]/custom-fields. Capacidad de base
     // (siempre presente), catálogo y valores por organización.
-    expect(contar(join(WEB_ROOT, "src", "app", "api"))).toBe(149);
+    // 149 → 151 (A.4, D-037 — adaptación de EJEMPLO «cotizaciones»): la ÚNICA
+    // línea del núcleo que una adaptación puede tocar (GUIA_EXTENSION.md §0):
+    // GET/POST /api/adaptaciones/cotizaciones y GET/PATCH/DELETE
+    // /api/adaptaciones/cotizaciones/[id], ambas 404 mudo sin
+    // MODULO_COTIZACIONES. Su migración NO va aquí: journal propio en
+    // migraciones-adaptaciones/cotizaciones/ (runner adaptacion-migrate.mjs).
+    expect(contar(join(WEB_ROOT, "src", "app", "api"))).toBe(151);
   });
 });
