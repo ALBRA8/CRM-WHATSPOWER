@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
-import { requireBotKey, resolveInstanceOrg } from "@/server/agents/bot/auth";
+import { requireBotKey } from "@/server/agents/bot/auth";
+import { resolveOrganizacion } from "@/server/organizations/resolucion-org";
 import { agendaDisabledResponse, agendaEnabled } from "@/server/scheduling/agenda/flag";
 import {
   createSessionBooking,
@@ -86,7 +87,9 @@ async function guard(req: Request): Promise<Gate> {
   if (!agendaEnabled()) return { response: agendaDisabledResponse() };
   const denied = requireBotKey(req);
   if (denied) return { response: denied };
-  const organizationId = await resolveInstanceOrg();
+  // PENDIENTES.md §1 (D-035): organización por estrategia intercambiable
+  // (instancia por defecto — comportamiento intacto; llave/sesion para ChatX).
+  const organizationId = await resolveOrganizacion(req);
   if (!organizationId) {
     return {
       response: apiError(409, "no_org", "La instancia aún no tiene organización"),

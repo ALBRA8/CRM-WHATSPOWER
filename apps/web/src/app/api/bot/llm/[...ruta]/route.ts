@@ -1,5 +1,6 @@
 import { apiError } from "@/lib/api";
-import { requireBotKey, resolveInstanceOrg } from "@/server/agents/bot/auth";
+import { requireBotKey } from "@/server/agents/bot/auth";
+import { resolveOrganizacion } from "@/server/organizations/resolucion-org";
 import { pensarPorElCerebro } from "@/server/agents/bot/llm-proxy";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ ruta: s
   const denied = requireBotKey(req);
   if (denied) return denied;
 
-  const organizationId = await resolveInstanceOrg();
+  // PENDIENTES.md §1 (D-035): organización por estrategia intercambiable
+  // (instancia por defecto — comportamiento intacto; llave/sesion para ChatX).
+  const organizationId = await resolveOrganizacion(req);
   if (!organizationId) {
     return apiError(409, "no_org", "La instancia aún no tiene organización");
   }

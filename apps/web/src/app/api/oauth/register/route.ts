@@ -24,7 +24,7 @@ const esquema = z.object({
  * (sin secreto, con PKCE) y quedan atados al negocio de esta instancia.
  */
 export async function POST(req: Request) {
-  const negocio = await negocioOAuth();
+  const negocio = await negocioOAuth(req);
   if (!negocio) return noExiste();
   const limite = checkRateLimit(`oauth_register:${ipDe(req)}`, { windowMs: 3_600_000, max: REGISTROS_POR_HORA });
   if (!limite.allowed) return errorOAuth(429, "slow_down", "Demasiados registros desde esta IP; espera una hora");

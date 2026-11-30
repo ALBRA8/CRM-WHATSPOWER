@@ -21,6 +21,22 @@ vi.mock("@/lib/db", async (importOriginal) => {
   return { ...actual, getDb: () => builder };
 });
 
+// D-035: las rutas resuelven la organización con la estrategia intercambiable.
+// Se fija el modo `instancia` congelado por las regresiones (org_1, como antes).
+vi.mock("@/server/organizations/resolucion-org", () => ({
+  ENV_MODO_ORG: "ORG_RESOLUCION",
+  modoResolucionOrg: () => "instancia",
+  credencialDe: (req: Request) =>
+    req.headers.get("x-api-key") ??
+    /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") ?? "")?.[1] ??
+    null,
+  aceptaLlaveBotDinamica: () => false,
+  hayLlavesBotPorOrg: () => false,
+  resetInstanceOrgCache: () => {},
+  resolveInstanceOrg: async () => "org_1",
+  resolveOrganizacion: async () => "org_1",
+}));
+
 vi.mock("@/server/agents/bot/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/server/agents/bot/auth")>();
   return { ...actual, resolveInstanceOrg: async () => "org_1" };

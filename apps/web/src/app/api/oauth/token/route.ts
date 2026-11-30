@@ -9,9 +9,13 @@ export const dynamic = "force-dynamic";
  * busca dentro del negocio de esta instancia.
  */
 export async function POST(req: Request) {
-  const negocio = await negocioOAuth();
-  if (!negocio) return noExiste();
+  // El client_id se lee ANTES de resolver el negocio: en modos dinámicos
+  // (ORG_RESOLUCION=llave|sesion) el cliente OAuth porta la organización. En
+  // modo `instancia` (default) el orden de respuestas NO cambia: primero el
+  // 404 si la superficie no existe, después el 400 de cuerpo ilegible.
   const f = await leerFormulario(req);
+  const negocio = await negocioOAuth(req, f?.client_id ?? null);
+  if (!negocio) return noExiste();
   if (!f) return errorOAuth(400, "invalid_request", "Cuerpo ilegible");
 
   const cliente = await clienteDe(negocio.id, f.client_id);

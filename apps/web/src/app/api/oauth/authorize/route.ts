@@ -16,7 +16,7 @@ const ver = (url: string) => new Response(null, { status: 303, headers: { Locati
  * fabricar).
  */
 export async function POST(req: Request) {
-  const negocio = await negocioOAuth();
+  const negocio = await negocioOAuth(req);
   if (!negocio) return noExiste();
   if (!mismoOrigen(req)) return new Response("La solicitud debe proceder de este CRM", { status: 403 });
 

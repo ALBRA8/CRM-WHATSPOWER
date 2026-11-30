@@ -1,10 +1,20 @@
 import { timingSafeEqual } from "node:crypto";
-import { asc, ne } from "drizzle-orm";
-import { getDb, schema } from "@/lib/db";
-import { SLUG_ORG_DEMO } from "@/lib/db/instancia";
 import { apiError } from "@/lib/api";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { markBotSeen } from "@/server/agents/bot/status";
+import {
+  aceptaLlaveBotDinamica,
+  credencialDe,
+  hayLlavesBotPorOrg,
+  modoResolucionOrg,
+} from "@/server/organizations/resolucion-org";
+
+// PENDIENTES.md §1 (D-035): la resolución de organización es capacidad del
+// dominio `organizations`. Estas dos funciones viven ahora en
+// `src/server/organizations/resolucion-org.ts` (estrategia intercambiable:
+// instancia | llave | sesion); se reexportan aquí para no romper a quien ya
+// las importaba (`/api/bot/*`, `pnpm doctor`, pruebas de regresión).
+export { resetInstanceOrgCache, resolveInstanceOrg } from "@/server/organizations/resolucion-org";
 
 /**
  * Autenticación de la API de servicio `/api/bot/*`.
@@ -22,11 +32,16 @@ import { markBotSeen } from "@/server/agents/bot/status";
 
 const MIN_KEY_LENGTH = 16;
 
-/** La superficie está abierta: hay `BOT_API_KEY` y no es débil. Una key
- *  corta equivale a no tenerla (todo responde 401). */
+/**
+ * La superficie está abierta: hay `BOT_API_KEY` global y no es débil, o hay
+ * llaves por organización (`BOT_API_KEY_<ORG>`, PENDIENTES.md §1) en un modo
+ * dinámico de resolución (`ORG_RESOLUCION=llave|sesion`). Una key corta
+ * equivale a no tenerla (todo responde 401).
+ */
 export function isBotKeyConfigured(): boolean {
   const key = process.env.BOT_API_KEY;
-  return typeof key === "string" && key.length >= MIN_KEY_LENGTH;
+  if (typeof key === "string" && key.length >= MIN_KEY_LENGTH) return true;
+  return modoResolucionOrg() !== "instancia" && hayLlavesBotPorOrg();
 }
 
 /**
@@ -48,21 +63,8 @@ export const BOT_API_BUDGET = { windowMs: 60_000, max: 1200 };
  */
 export const BOT_AUTH_FAILURES = { windowMs: 60_000, max: 30 };
 
-/**
- * 036 — La llave llega en `X-API-Key` o, para `/api/bot/llm`, como
- * `Authorization: Bearer`: es lo que manda el SDK de OpenAI del cerebro, que
- * apunta su `base_url` al CRM y no sabe de cabeceras propias.
- */
-function llaveDe(req: Request): string | null {
-  const directa = req.headers.get("x-api-key");
-  if (directa) return directa;
-  const auth = req.headers.get("authorization");
-  const m = auth ? /^Bearer\s+(.+)$/i.exec(auth.trim()) : null;
-  return m?.[1] ?? null;
-}
-
 export function requireBotKey(req: Request): Response | null {
-  if (!validBotKey(llaveDe(req))) {
+  if (!validBotKey(credencialDe(req))) {
     const ip = clientIp(req.headers);
     const fails = checkRateLimit(`bot-api-fail:${ip}`, BOT_AUTH_FAILURES);
     return fails.allowed
@@ -79,51 +81,16 @@ export function requireBotKey(req: Request): Response | null {
 }
 
 function validBotKey(provided: string | null): boolean {
+  if (!provided) return false;
   const expected = process.env.BOT_API_KEY;
-  if (!expected || !isBotKeyConfigured() || !provided) return false;
-  const a = Buffer.from(provided);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-/**
- * Organización principal (única) de la instancia (self-hosted, un negocio).
- * Determinista: elige la organización no-demo más antigua (`ORDER BY created_at, id`).
- *
- * IMPORTANTE: API v1 (`/api/v1/*`), `/api/bot/*` y OAuth del MCP funcionan SOLO
- * para esta organización principal de la instancia. Si existen más organizaciones
- * no-demo en la misma BD, registra un aviso claro en consola para no mezclar ni
- * silenciar el alcance de estas rutas.
- *
- * La organización demo (D-032) NO es la de la instancia: en una instalación
- * donde el visitante solo entró al demo, devuelve null y no se cachea.
- */
-let cachedOrgId: string | null = null;
-let multiOrgWarned = false;
-
-export async function resolveInstanceOrg(): Promise<string | null> {
-  if (cachedOrgId) return cachedOrgId;
-  const db = getDb();
-  const rows = await db
-    .select({ id: schema.organization.id })
-    .from(schema.organization)
-    .where(ne(schema.organization.slug, SLUG_ORG_DEMO))
-    .orderBy(asc(schema.organization.createdAt), asc(schema.organization.id))
-    .limit(2);
-  const principal = rows[0]?.id ?? null;
-  if (rows.length > 1 && principal && !multiOrgWarned) {
-    multiOrgWarned = true;
-    console.warn(
-      `[instancia] AVISO: hay más de una organización no-demo en la BD; ` +
-        `API v1, /api/bot/* y OAuth del MCP operan SOLO sobre la principal (${principal}).`
-    );
+  if (expected && isBotKeyConfigured()) {
+    const a = Buffer.from(provided);
+    const b = Buffer.from(expected);
+    if (a.length === b.length && timingSafeEqual(a, b)) return true;
   }
-  cachedOrgId = principal;
-  return cachedOrgId;
-}
-
-/** Solo para tests. */
-export function resetInstanceOrgCache(): void {
-  cachedOrgId = null;
-  multiOrgWarned = false;
+  // Modos dinámicos (ORG_RESOLUCION=llave|sesion): además de la llave global
+  // valen las llaves por organización (BOT_API_KEY_<ORG>). En modo «instancia»
+  // NO: el comportamiento por defecto es exactamente el de siempre.
+  if (modoResolucionOrg() !== "instancia" && aceptaLlaveBotDinamica(provided)) return true;
+  return false;
 }

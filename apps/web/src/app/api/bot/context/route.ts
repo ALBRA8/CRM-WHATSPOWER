@@ -1,7 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { apiError } from "@/lib/api";
-import { requireBotKey, resolveInstanceOrg } from "@/server/agents/bot/auth";
+import { requireBotKey } from "@/server/agents/bot/auth";
+import { resolveOrganizacion } from "@/server/organizations/resolucion-org";
 import { serializeFicha } from "@/server/agents/bot/ficha";
 import { findContactByIdentity } from "@/server/conversations/inbox/identity";
 import { isWindowOpen, windowRemainingMs } from "@/server/conversations/inbox/window";
@@ -40,7 +41,9 @@ export async function GET(req: Request) {
   const denied = requireBotKey(req);
   if (denied) return denied;
 
-  const organizationId = await resolveInstanceOrg();
+  // PENDIENTES.md §1 (D-035): organización por estrategia intercambiable
+  // (instancia por defecto — comportamiento intacto; llave/sesion para ChatX).
+  const organizationId = await resolveOrganizacion(req);
   if (!organizationId) {
     return apiError(409, "no_org", "La instancia aún no tiene organización");
   }

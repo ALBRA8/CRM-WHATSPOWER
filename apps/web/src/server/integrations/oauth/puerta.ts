@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { apiV1Enabled } from "@/server/integrations/api-v1/flag";
-import { resolveInstanceOrg } from "@/server/agents/bot/auth";
+import { resolveOrganizacion } from "@/server/organizations/resolucion-org";
 
 /**
  * 069 — Dónde existe el OAuth: en la instancia con la API encendida
@@ -23,9 +23,16 @@ export function origenInstancia(): string {
   }
 }
 
-export async function negocioOAuth(): Promise<NegocioOAuth | null> {
+export async function negocioOAuth(
+  req?: Request,
+  clientId?: string | null
+): Promise<NegocioOAuth | null> {
   if (!apiV1Enabled()) return null;
-  const orgId = await resolveInstanceOrg();
+  // PENDIENTES.md §1 (D-035): en modo `instancia` (default) esto devuelve la
+  // organización principal de siempre, sin mirar req ni clientId (byte a byte
+  // igual). En `llave`/`sesion` la organización sale del consentimiento: el
+  // cliente OAuth (token/revoke) o la sesión que autoriza (authorize/register).
+  const orgId = await resolveOrganizacion(req, { clientIdOAuth: clientId });
   if (!orgId) return null;
   const [org] = await getDb()
     .select({ id: schema.organization.id, name: schema.organization.name })

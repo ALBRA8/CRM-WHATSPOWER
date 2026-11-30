@@ -20,6 +20,11 @@ const st = vi.hoisted(() => ({
 }));
 
 vi.mock("@/server/agents/bot/auth", () => ({ resolveInstanceOrg: async () => st.instancia }));
+// D-035: el handler ya resuelve por la estrategia (resolucion-org); se mockea
+// con el mismo comportamiento del modo instancia que congelan las regresiones.
+vi.mock("@/server/organizations/resolucion-org", () => ({
+  resolveOrganizacion: async () => st.instancia,
+}));
 vi.mock("@/server/integrations/api-v1/acceso", async (orig) => {
   const real = await orig<typeof import("@/server/integrations/api-v1/acceso")>();
   return { ...real, rolVigente: async () => st.role };

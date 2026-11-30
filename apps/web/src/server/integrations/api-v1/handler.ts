@@ -3,7 +3,7 @@ import { apiError } from "@/lib/api";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
-import { resolveInstanceOrg } from "@/server/agents/bot/auth";
+import { resolveOrganizacion } from "@/server/organizations/resolucion-org";
 import { accesoPorValor, registrarUsoGrant } from "@/server/integrations/oauth/servidor";
 import { rolPuede, rolVigente, type Capacidad } from "./acceso";
 import { apiV1DisabledResponse, apiV1Enabled } from "./flag";
@@ -120,8 +120,13 @@ export async function autenticarLlave(
     return apiError(401, "invalid_key", "Llave o token inválido, caducado o revocado");
   }
 
-  const instancia = await resolveInstanceOrg();
-  if (!instancia || llave.organizationId !== instancia) {
+  // PENDIENTES.md §1 (D-035): la organización ya NO se clava a la instancia a
+  // mano. `resolveOrganizacion` aplica la estrategia activa: en `instancia`
+  // (default) devuelve la organización principal y la comparación de abajo
+  // rechaza cualquier llave de otra organización — exactamente como siempre;
+  // en `llave` la credencial ya autenticada porta su propia organización.
+  const orgResuelta = await resolveOrganizacion(req, { orgDeLlave: llave.organizationId });
+  if (!orgResuelta || orgResuelta !== llave.organizationId) {
     return apiError(401, "invalid_key", "Llave o token inválido, caducado o revocado");
   }
 

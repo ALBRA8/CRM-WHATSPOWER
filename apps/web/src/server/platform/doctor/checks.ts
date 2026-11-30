@@ -7,6 +7,7 @@ import { contarOrganizacionesReales } from "@/lib/db/instancia";
 import { scoped } from "@/lib/db/tenant";
 import { envSchema, safeParseEnv, type Env } from "@/lib/env";
 import { resolveInstanceOrg } from "@/server/agents/bot/auth";
+import { ENV_MODO_ORG, modoResolucionOrg } from "@/server/organizations/resolucion-org";
 import { leerConfigDespacho } from "@/server/agents/brains/config";
 import { GENERATED_SECRETS, PLACEHOLDER_PREFIX } from "@/server/platform/doctor/init-env";
 import { probeBucket, probeMediaDir } from "@/server/platform/media-dir";
@@ -615,12 +616,17 @@ export function checkAccesoPrueba(
  */
 export async function checkOrganizacionesInstancia(): Promise<CheckResult> {
   const label = "Organizaciones (instancia)";
+  // PENDIENTES.md §1 (D-035): la estrategia de resolución es visible en el
+  // doctor; en el modo por defecto (`instancia`) todo sigue igual que siempre.
+  const modo = modoResolucionOrg();
+  const modoTxt =
+    modo === "instancia" ? "instancia (por defecto)" : `${modo} (${ENV_MODO_ORG})`;
   const total = await contarOrganizacionesReales(getDb());
   if (total === 0) {
     return {
       status: "ok",
       label,
-      detail: "instancia virgen (0 organizaciones no-demo)",
+      detail: `instancia virgen (0 organizaciones no-demo); resolución: ${modoTxt}`,
     };
   }
   const principal = await resolveInstanceOrg();
@@ -628,15 +634,17 @@ export async function checkOrganizacionesInstancia(): Promise<CheckResult> {
     return {
       status: "ok",
       label,
-      detail: `1 organización principal (${principal ?? "?"})`,
+      detail: `1 organización principal (${principal ?? "?"}); resolución: ${modoTxt}`,
     };
   }
   return {
     status: "warn",
     label,
     detail:
-      `hay ${total} organizaciones no-demo en la BD: API v1, /api/bot/* y OAuth del MCP ` +
-      `operan SOLO sobre la más antigua (${principal ?? "?"})`,
+      `hay ${total} organizaciones no-demo en la BD; resolución: ${modoTxt}. ` +
+      (modo === "instancia"
+        ? `API v1, /api/bot/* y OAuth del MCP operan SOLO sobre la más antigua (${principal ?? "?"})`
+        : `la organización se resuelve por ${modo === "llave" ? "credencial" : "sesión/consentimiento"} por petición`),
     fix:
       "en instalaciones por cliente mantén ALLOW_SIGNUP=false tras el primer registro; " +
       "para multi-organización en ChatX ver CONTEXTO CRM/00_MASTER/PENDIENTES.md",

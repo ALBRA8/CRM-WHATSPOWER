@@ -181,7 +181,9 @@ const GRAFO_CONGELADO: Record<string, number> = {
   "agents->channels": 4,
   "agents->conversations": 6,
   "agents->crm": 1,
-  "agents->organizations": 2,
+  // D-035 (PENDIENTES.md §1): la resolución de organización es del dominio
+  // organizations; agents/bot/auth.ts la consume (reexport + modo dinámico).
+  "agents->organizations": 3,
   "agents->platform": 6,
   "agents->scheduling": 1,
   "attribution->channels": 2,
@@ -204,10 +206,15 @@ const GRAFO_CONGELADO: Record<string, number> = {
   "crm->conversations": 2,
   "crm->platform": 5,
   "identity->conversations": 1,
-  "integrations->agents": 2,
+  // D-035 (PENDIENTES.md §1): handler.ts y puerta.ts dejan de clavar la
+  // organización a la instancia desde agents y la resuelven con la estrategia
+  // intercambiable del dominio organizations.
+  "integrations->organizations": 2,
   "knowledge->agents": 1,
   "knowledge->platform": 3,
   "organizations->agents": 1,
+  // D-035: la estrategia dinámica lee la membresía de la sesión desde identity.
+  "organizations->identity": 1,
   "organizations->platform": 1,
   "organizations->scheduling": 1,
   "platform->agents": 2,
@@ -219,7 +226,8 @@ const GRAFO_CONGELADO: Record<string, number> = {
   "platform->conversations": 2,
   "platform->crm": 1,
   "platform->integrations": 1,
-  "platform->organizations": 1,
+  // D-035: el doctor informa la estrategia de resolución activa.
+  "platform->organizations": 2,
   "platform->scheduling": 3,
   "scheduling->conversations": 1,
   "scheduling->crm": 1,
