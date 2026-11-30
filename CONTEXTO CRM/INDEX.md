@@ -23,6 +23,7 @@
 | Sessions | `08_SESSIONS/SESSION_INDEX.md` | POPULATED | continuidad entre sesiones de trabajo |
 | Knowledge | `09_KNOWLEDGE/KNOWLEDGE_INDEX.md` | POPULATED | licencias, stack, patrones y reglas técnicas |
 | Knowledge | `09_KNOWLEDGE/OBSERVABILIDAD.md` | VIGENTE (F5) | probes, señales y convención de logs del CRM y del cerebro |
+| Knowledge | `09_KNOWLEDGE/GUIA_EXTENSION.md` | VIGENTE (PARTE A) | cómo añadir módulos por organización sin tocar el núcleo: tablas con prefijo, migraciones por adaptación con journal propio, rutas/pantallas propias, RLS dinámica heredada |
 
 ## Hitos vigentes
 
