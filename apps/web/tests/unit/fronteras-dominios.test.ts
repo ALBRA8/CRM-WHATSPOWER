@@ -328,7 +328,11 @@ describe("fronteras: contratos versionados respetados", () => {
   });
 
   it("los servicios satélite consumen @whatspower/contracts (no duplican contratos)", () => {
-    for (const svc of ["agent-gateway", "flows", "campaigns"]) {
+    // ADR-001 (D-038): los esqueletos services/flows y services/campaigns se
+    // cancelan — el motor de flujos vive en el producto 2A (WHATSPOWER) y el
+    // de campañas en el 2B (WHATSPOWER-ULTRA); el contrato compartido sigue en
+    // packages/contracts y el puente probado es services/agent-gateway.
+    for (const svc of ["agent-gateway"]) {
       const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "services", svc, "package.json"), "utf8"));
       expect(pkg.dependencies?.["@whatspower/contracts"], `${svc} depende de contracts`).toBe("workspace:*");
     }

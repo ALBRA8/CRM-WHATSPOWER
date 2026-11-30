@@ -12,7 +12,8 @@
 | Master | `00_MASTER/ROADMAP_CONSTRUCCION.md` | APROBADO (F3) | fases F0-F12 con sprints y criterios de aceptación |
 | Master | `00_MASTER/MATRIZ_PARIDAD_VOCERO.md` | VIVA | 156 capacidades: conservadas / adaptadas / pendientes |
 | Master | `00_MASTER/GLOSSARY.md` | V1 | términos del proyecto |
-| Decisions | `01_DECISIONS/DECISION_LOG.md` | POPULATED (D-001..D-030) | decisiones arquitectónicas, de integración y de proceso |
+| Decisions | `01_DECISIONS/DECISION_LOG.md` | POPULATED (D-001..D-038) | decisiones arquitectónicas, de integración y de proceso |
+| Decisions | `01_DECISIONS/ADR-001_PROPIEDAD_UNICA.md` | **PROPUESTA (PARTE B) — pendiente de aprobación expresa** | propiedad única por capacidad en el producto de 3 niveles; validado contra el código; cancela services/flows y services/campaigns; DETIENE la Parte C hasta aprobación |
 | Processes | `02_PROCESSES/PROCESS_INDEX.md` | POPULATED | procesos de trabajo: aceptación, reversión, paridad, licencias |
 | Findings | `03_FINDINGS/FINDINGS_INDEX.md` | POPULATED (F-001..F-010) | hallazgos de auditoría y construcción con evidencia |
 | Audits | `04_AUDITS/AUDIT_INDEX.md` | POPULATED | auditorías de los 6 repos + auditoría del monorepo |

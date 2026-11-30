@@ -15,9 +15,10 @@ versionados e independiente del núcleo.
 ├── apps/
 │   └── web/               Núcleo WHATSPOWER 2.12.0 (Next.js 15 + React 19 + Drizzle + PG16)
 ├── services/
-│   ├── agent-gateway/     Adaptador hacia AGENTE-GENERAL (despacho, firma HMAC, HITL)
-│   ├── flows/             Motor de flujos (herencia WHATSPOWER, contrato versionado)
-│   └── campaigns/         Motor de campañas (reconstrucción clean-room de ULTRA, Fase 9)
+│   └── agent-gateway/     Adaptador hacia AGENTE-GENERAL (despacho, firma HMAC, HITL)
+│                          (los motores de flujos y campañas viven en los productos
+│                           WHATSPOWER 2A y WHATSPOWER-ULTRA 2B; el contrato
+│                           compartido queda en packages/contracts — ADR-001)
 ├── packages/
 │   ├── contracts/         Contratos de integración versionados (Zod + catálogo de errores)
 │   ├── tenant/            Contexto de tenant (AsyncLocalStorage, fail-closed, eco de org)
