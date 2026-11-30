@@ -260,6 +260,13 @@
       "when": 1796071109029,
       "tag": "0036_campos_personalizados",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796079007033,
+      "tag": "0037_consentimiento_supresion_candados",
+      "breakpoints": true
     }
   ]
 }

@@ -1822,3 +1822,140 @@ export const auditLog = pgTable(
   },
   (t) => [index("audit_log_org_time_idx").on(t.organizationId, desc(t.occurredAt))]
 );
+
+/* ============================================================
+ * B1 (ADR-001 §1, D-039/D-040) — Consentimiento, supresión y candados
+ * ============================================================
+ * El CRM es el DUEÑO ÚNICO de tres capacidades (ADR-001 §1):
+ *
+ * 1. Consentimiento, bajas y «no contactar» (contact_consent,
+ *    contact_suppression): dato del negocio, con audit trail y vigencia
+ *    por organización. 2A y 2B lo CONSULTAN (Fase B2, CrmPort) y jamás
+ *    lo definen. Silencio NO es consentimiento: sin fila de consentimiento
+ *    positivo, un contacto NO es contactable (fail-closed).
+ * 2. Control de la conversación (conversation_lock): candado por
+ *    arrendamiento (lease) con expiración — un candado vencido queda
+ *    libre, nadie presume retenerlo. Los locks de 2A migran a la dueña.
+ *
+ * Las tres siguen la regla del esquema (organization_id NOT NULL +
+ * unicidad compuesta por organización); la RLS dinámica D-019 las cubre
+ * al re-ejecutar infra/sql/003_rls_policies.sql — ninguna política se
+ * edita. Consumo: /api/bot/* (cerebros) y API v1 (llaves) — ambos con
+ * resolveOrganizacion (D-035). Nada de 2A/2B cambia en B1.
+ * ============================================================ */
+
+/**
+ * Consentimiento por contacto y canal. Última decisión por (org, canal,
+ * contacto): `consentido=true` otorga, `consentido=false` revoca. La
+ * historia completa queda en audit_log (append-only), no aquí.
+ */
+export const contactConsent = pgTable(
+  "contact_consent",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    channel: text("channel", {
+      enum: ["whatsapp", "instagram", "messenger", "tiktok"],
+    })
+      .notNull()
+      .default("whatsapp"),
+    /**
+     * Llave de resolución del contacto, misma convención que
+     * `contact.wa_identity`: teléfono normalizado (521→52) o
+     * `bsuid:<id>` / `ig:<IGSID>`. No es FK a propósito: la consulta de
+     * consentimiento debe poder responder para un contacto que AÚN no
+     * existe en el CRM (importación de una campaña de 2B) — y ahí la
+     * respuesta es «sin consentimiento» (fail-closed).
+     */
+    contacto: text("contacto").notNull(),
+    consentido: boolean("consentido").notNull(),
+    /** De dónde nació la decisión: crm-ui, bot-api, api-v1, importacion… */
+    fuente: text("fuente"),
+    nota: text("nota"),
+    /** Quien fijó la decisión: userId (v1/sesión) o `bot-api` (cerebro). */
+    registradoPor: text("registrado_por").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("contact_consent_org_canal_contacto_uq").on(
+      t.organizationId,
+      t.channel,
+      t.contacto
+    ),
+    index("contact_consent_org_contacto_idx").on(t.organizationId, t.contacto),
+  ]
+);
+
+/**
+ * Lista de supresión (bajas y «no contactar»). Mientras exista la fila,
+ * el contacto NO es contactable por esa organización y canal, tenga o no
+ * consentimiento. Quitar la fila NO devuelve el consentimiento: si se
+ * revocó, hay que volver a otorgarlo explícitamente.
+ */
+export const contactSuppression = pgTable(
+  "contact_suppression",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    channel: text("channel", {
+      enum: ["whatsapp", "instagram", "messenger", "tiktok"],
+    })
+      .notNull()
+      .default("whatsapp"),
+    contacto: text("contacto").notNull(),
+    /** baja | queja | supresion | error — la razón declarada. */
+    motivo: text("motivo").notNull().default("baja"),
+    fuente: text("fuente"),
+    nota: text("nota"),
+    registradoPor: text("registrado_por").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("contact_suppression_org_canal_contacto_uq").on(
+      t.organizationId,
+      t.channel,
+      t.contacto
+    ),
+    index("contact_suppression_org_contacto_idx").on(t.organizationId, t.contacto),
+  ]
+);
+
+/**
+ * Candado de conversación por arrendamiento. Un dueño por conversación
+ * (unicidad org+conversación): quien lo retiene trabaja el hilo y los
+ * demás NO envían por él mientras el lease esté vivo. Vencido el lease
+ * el candado queda libre — la expiración es el apagado, jamás un flag.
+ * `holder` identifica al servicio: `2a`, `2b`, `crm-agent`… (Fase B2 lo
+ * lleva en el CrmPort). La conversación es de la org por FK: si el hilo
+ * se borra, el candado muere con él (cascade).
+ */
+export const conversationLock = pgTable(
+  "conversation_lock",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversation.id, { onDelete: "cascade" }),
+    holder: text("holder").notNull(),
+    /** Fin del arrendamiento; `lease_until <= now()` = libre. */
+    leaseUntil: timestamp("lease_until").notNull(),
+    acquiredAt: timestamp("acquired_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("conversation_lock_org_conversacion_uq").on(
+      t.organizationId,
+      t.conversationId
+    ),
+    index("conversation_lock_lease_idx").on(t.leaseUntil),
+  ]
+);

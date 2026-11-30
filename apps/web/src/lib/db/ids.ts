@@ -57,6 +57,10 @@ const prefixes = {
   // A.3 (D-036) — campos personalizados por organización
   customField: "cf",
   customFieldValue: "cfv",
+  // B1 (ADR-001 §1) — consentimiento, supresión y candados de conversación
+  contactConsent: "ccons",
+  contactSuppression: "csup",
+  conversationLock: "clock",
 } as const;
 
 export type IdKind = keyof typeof prefixes;
