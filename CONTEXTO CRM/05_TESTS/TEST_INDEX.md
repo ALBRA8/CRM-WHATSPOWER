@@ -205,3 +205,14 @@ en `ENTREGA_CIERRE_POSTF5.md`. Sin despliegue público.
 |---|---|---|---|
 | D-CP-1 | app arrancaba contra `DATABASE_URL=file:…/custom.db` (ECONNREFUSED) | el sandbox inyecta `DATABASE_URL` global; `node --env-file` no sobreescribe variables existentes | operativo: `env -u DATABASE_URL`; sin cambio de producto |
 | D-CP-2 | mocks 404 con servidor de producción | FR-080 `isMockEnabled()` exige `NODE_ENV !== "production"` (por diseño) | documentado como seguridad del producto; arnés E2E en dev (igual que F5) |
+
+## B1 — Fase B1 del ADR-001 (D-040, 2026-12-01)
+
+| Verificación | Resultado | Nota |
+|---|---|---|
+| Suite unitaria apps/web | **156/156 archivos · 1897/1897** | 25 pruebas B1 nuevas (`consentimiento` 12, `candados` 6, `superficie-b1` 7); con PostgreSQL real también pasan las 4 ambientales de sse-backplane |
+| Migraciones | 38/38 aplicadas | runner manual del sandbox; `OK 0037_consentimiento_supresion_candados (16 sentencias)` |
+| Batería multi-tenant T1-T15 | **26/26 · exit=0** | PostgreSQL 16.4 real; la valla estática de 003 cubre las 3 tablas nuevas |
+| Arnés B1 (`b1-contra-postgres.ts`) | **28/28 · exit=0** | camino de la APP: fail-closed, org-scoped, audit trail, lease (carrera 8→1), RLS runtime |
+| Doctor | 12 ✓ · 0 ✗ · 1 aviso | nueva sección «Consentimiento y candados (B1)»; el aviso es por las orgs de prueba del arnés |
+| Vigías conscientes | en verde | rutas 151→157; dominios 15; grafo sin aristas nuevas; OpenAPI bot 16 / v1 28; ACCIONES_AUDIT 10 |
