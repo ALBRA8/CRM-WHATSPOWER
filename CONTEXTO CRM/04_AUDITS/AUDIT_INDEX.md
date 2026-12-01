@@ -10,6 +10,7 @@
 | A-006 | AGENTE-GENERAL (albra-seed) | Cerebro: FastAPI, memoria, skills, MCP, HITL, firewall; sin org_id nativo | COMPLETADA (2026-11-26) | ídem |
 | A-007 | Monorepo WhatsPower — etapa 1 | Estructura, contratos, tenant, servicios, infra, verificación typecheck/lint/test/build | COMPLETADA (2026-11-27) | `08_SESSIONS/SESSION_2026-11-27_FASE4_ETAPA1.md` + `05_TESTS/TEST_INDEX.md` |
 | A-012 | Revisión técnica del ADR-001 (2A/2B clonados y código real verificado) | Motores reales de WHATSPOWER/ULTRA, propiedad única, esqueletos, contratos, riesgos; suites 2A 304/304, 2B 239/239, contracts 49/49, agent-gateway 11+8sk, fronteras 9/9 | COMPLETADA (2026-12-01) — resultado: **ADR-001 APROBADO con sus enmiendas §10 (D-039)** | `04_AUDITS/AUDIT_ADR001_REVISION_TECNICA.md` |
+| A-013 | Revalidación de A-012/ADR-001 sobre el código fusionado (repair × B2, previa a B3/B4) | Veredicto por hallazgo H-01..H-09 sobre los árboles `integracion/b2-unificacion`; hallazgos nuevos H-10 (caché solo bloqueos, corregida), H-11 (consentimiento obligatorio en albra), H-12 (registro de resolución de conflictos); suites 2A 376/376, 2B 339/339, check:pii OK ×2, E2E tri-servicio 32/32 con S7 CRM caído | COMPLETADA (2026-12-01) — resultado: **ADR sigue válido; nada frena B3/B4** | `04_AUDITS/AUDIT_A012_REVALIDACION_FUSION.md` |
 
 ## Auditorías pendientes
 
