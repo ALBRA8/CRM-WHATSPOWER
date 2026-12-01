@@ -1,7 +1,7 @@
 # PROJECT STATE — CRM WhatsPower
 
-**Estado unificado:** FASE 4 COMPLETADA (S4.1-S4.4) + F5 ENTREGADA + CIERRE OPERATIVO POST-F5 ENTREGADO (sin activación pública: pendiente de aprobación expresa del propietario) + **PARTE B APROBADA (D-039) Y FASE B1 EJECUTADA (D-040, 2026-12-01): base del dueño único lista; B2/Parte C conserva SU APROBACIÓN SEPARADA; B3/B4 a la espera de orden expresa**.
-**Última actualización:** 2026-12-01 (Fase B1 ejecutada, decisión D-040).
+**Estado unificado:** FASE 4 COMPLETADA (S4.1-S4.4) + F5 ENTREGADA + CIERRE OPERATIVO POST-F5 ENTREGADO (sin activación pública: pendiente de aprobación expresa del propietario) + **PARTE B APROBADA (D-039) · FASE B1 EJECUTADA (D-040) · FASE B2 / PARTE C EJECUTADA (D-041): el CrmPort conecta 2A/2B al dueño único con E2E tri-servicio 24/24 SENT=0; B3/B4 a la espera de orden expresa**.
+**Última actualización:** 2026-12-01 (Fase B2/Parte C ejecutada, decisión D-041).
 **Fuente:** ejecución real en sandbox de construcción + documentos rectores de F0-F3.
 
 ## Estado por fase
@@ -16,7 +16,7 @@
 | F5 Preparación producción | **ENTREGADA 2026-11-28 — sin exposición pública** | `ENTREGA_F5.md`: rol runtime verificado 24/24 (D-025), backplane SSE 6/6 (D-024, A1 cerrado), backups+restauración 5/5 y persistencia/crash PASS (D-026), checklist del puente (D-028), secretos (infra/SECRETOS.md), observabilidad; suite 1.825/1.825, batería 26/26, cerebro 821 |
 | Cierre operativo post-F5 | **ENTREGADO 2026-11-28 — informe para aprobación expresa** | `ENTREGA_CIERRE_POSTF5.md` + commit `dc7d153`: R11 primera ejecución real 11/11 (ráfaga 700 sin OOM); controles del puente frescos (runtime 24/24, SSE 6/6, respaldo→restauración 5/5, persistencia/crash PASS, adaptador↔cerebro real `7f6e908` 19/19); contabilidad honesta: 270+11 = 281 checks con evidencia individual, 0 FAIL; estados publicados conservados (`ff691d9`/`7f6e908`) |
 | Rebrand CRM WhatsPower | **COMPLETADO 2026-11-28** | D-030: renombrado completo (383 archivos + 4 rutas vía `git mv`); verificación del nombre anterior: 0 coincidencias en el árbol rastreado; sin reescritura de historial; cerebro `7f6e908` intacto; sesión `SESSION_2026-11-28-c_REBRAND_CRM_WHATSPOWER.md` |
-| PARTE B — ADR-001 propiedad única (3 niveles) | **APROBADO CON ENMIENDAS (D-039) · FASE B1 EJECUTADA (D-040, 2026-12-01)** | ADR `01_DECISIONS/ADR-001_PROPIEDAD_UNICA.md` + revisión A-012; B1: migración aditiva 0037 (`contact_consent`, `contact_suppression`, `conversation_lock`), superficie `/api/bot/*` + `/api/v1/*` (6 rutas, resolveOrganizacion), fail-closed congelado, doctor informando; evidencia: migraciones 38/38, RLS 44 tablas (3 nuevas), batería 26/26, arnés B1 28/28, suite 1897/1897, doctor 12✓/0✗ — `08_SESSIONS/SESSION_2026-12-01_FASE_B1.md` |
+| PARTE B — ADR-001 propiedad única (3 niveles) | **APROBADO CON ENMIENDAS (D-039) · B1 EJECUTADA (D-040) · B2/PARTE C EJECUTADA (D-041, 2026-12-01)** | ADR `01_DECISIONS/ADR-001_PROPIEDAD_UNICA.md` + revisión A-012. B1: migración aditiva 0037, superficie `/api/bot/*` + `/api/v1/*` (6 rutas, resolveOrganizacion), fail-closed congelado, doctor — migraciones 38/38, RLS 44 tablas, batería 26/26, arnés B1 28/28, suite 1897/1897 (`SESSION_2026-12-01_FASE_B1.md`). B2: `CrmPort` (adaptadores `albra`/`whatspower-crm`) en 2A y 2B con eco de organización y caché fail-closed ≤ 60 s; suite CRM 1903/1903 · 2A 320/320 · 2B 252/252; **E2E tri-servicio 24/24 · SENT=0** (`SESSION_2026-12-01_FASE_B2.md`) |
 | F6-F12 | PENDIENTES | F6 requiere autorización expresa de activación + host de despliegue (≥8 GB para E2E completo) |
 
 ## Hito Fase 4 — etapa 1 (2026-11-27)

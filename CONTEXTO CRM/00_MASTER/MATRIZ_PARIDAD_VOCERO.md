@@ -346,3 +346,24 @@ pendiente, 5 refactor, 15 nuevas planificadas). Evidencia objetiva de paridad:
 - 142 rutas API idénticas (`git diff` de rutas entre el commit base `c370cc4`
   y el HEAD: vacío).
 - Catálogo de errores y contratos bot v1 congelados por vigía: verdes.
+
+
+## Paridad de la Fase B2 / Parte C (D-041, 2026-12-01)
+
+La Fase B2 NO elimina ninguna capacidad ni cambia el comportamiento por defecto: el
+adaptador `albra` es byte a byte el camino histórico (congelado por las suites de los
+satélites: 2A 320/320, 2B 252/252 — el test T-WIRE-01/U01 prueba que el default hace
+CERO llamadas HTTP al CRM). La paridad entre el camino local y el camino del dueño
+quedó demostrada por operación:
+
+| Operación del puerto | Camino `albra` (local) | Camino `whatspower-crm` (dueño) | Evidencia |
+|---|---|---|---|
+| consultar contacto (silencio ≠ consentimiento) | tiendas locales (consentido null sin registro positivo) | `GET /api/bot/consentimiento` con eco verificado | 2A T-PORT-11 / 2B T-PORT-U06 / E2E S1 |
+| fijar consentimiento / revocar | ConsentStore local | `POST /api/bot/consentimiento` (+ espejo best-effort) | 2A T-PORT-05 / 2B T-PORT-U04 / E2E S1 |
+| suprimir / quitar (una baja jamás se pierde) | SuppressionStore local | `POST`/`DELETE /api/bot/supresion` + espejo local SIEMPRE | 2A T-WIRE-02 / E2E S2-S3 |
+| estado del candado por contacto | LockManager / LockChecker local | `GET /api/bot/lock?contacto=` (resuelve la conversación) | 2A T-PORT-06 / 2B T-PORT-U03 / E2E S4 |
+| fail-closed (dueño caído → no enviar) | sin red involucrada | 503/timeout → `failClosed` → skip garantizado | 2A T-WIRE-04/05 / 2B T-WIRE-U05-U07 / E2E S5-S6 |
+
+Cortes diferidos con justificación (el ADR los sitúa en B3/B4): candado de 2A (acquire
+por el puerto probado por contrato, corte en B3), consentimiento JIT de 2A (no existe
+hoy en producción — B3), borrado de tiendas locales (B3/B4 con paridad demostrada).
