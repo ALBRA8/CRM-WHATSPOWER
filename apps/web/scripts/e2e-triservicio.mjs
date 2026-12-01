@@ -42,10 +42,23 @@
  *                   WORKER_DISABLE_PACING=1 BUSINESS_HOURS_START=0 BUSINESS_HOURS_END=24 \
  *                   node --experimental-strip-types src/worker-main.ts`
  *
+ *   El escenario S7 (CRM caído) NO necesita servicios extra del operador:
+ *   el arnés mismo levanta 2A/2B aislados (BD temporales, puertos libres)
+ *   apuntando a un puerto muerto y los detiene al terminar. Con
+ *   E2E_WP_DIR / E2E_ULTRA_DIR se fijan explícitamente los repos de 2A/2B
+ *   (si no, se descubren como hermanos por package.json name).
+ *
  * Sale con código 1 si algún check falla. Sin datos personales: contactos
  * sintéticos 57310E2E000x; sin tokens reales; llaves locales de laboratorio.
  */
 import { createHmac } from 'node:crypto'
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { fileURLToPath } from 'node:url'
 
 const CRM = process.env.APP_BASE_URL ?? 'http://127.0.0.1:3000'
 const A2 = process.env.A2_BASE_URL ?? 'http://127.0.0.1:3003'
@@ -60,7 +73,9 @@ const DATABASE_URL = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:
 
 const C1 = '573102000031' // contacto de consentimiento/baja (2A y candados; solo dígitos)
 const C2 = '573102000032' // contacto de la campaña de 2B (solo dígitos)
+const C3 = '573102000034' // contacto del escenario CRM caído (solo dígitos)
 const TTL = Number(process.env.WHATSPOWER_CRM_CACHE_TTL_MS ?? 3000)
+const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
 let checks = 0
 let fallos = 0
@@ -247,6 +262,146 @@ async function S6_sin_consentimiento_en_el_dueno_no_envia() {
   ok('2B: el ítem quedó SKIPPED_NO_CONSENT (el dueño manda)', estado === 'SKIPPED_NO_CONSENT', `status=${estado}`)
 }
 
+// ─── S7: CRM CAÍDO (P4 de la revisión de integración, previa a B3/B4) ───
+// La evidencia del fail-closed NO puede ser solo el contador SENT=0 (eso
+// podría venir de la salvaguarda ALLOW_REAL_DISPATCH=false): el ítem debe
+// quedar en un ESTADO SKIPPED_*_UNAVAILABLE en la BD y 2A debe responder
+// suppression_unavailable — la compuerta JIT actúo ANTES de cualquier despacho.
+function descubrirRepo(etiqueta, envVar, nombre) {
+  if (process.env[envVar]) {
+    const dir = path.resolve(process.env[envVar])
+    if (!fs.existsSync(path.join(dir, 'package.json'))) throw new Error(`${envVar}=${dir} no contiene package.json`)
+    return dir
+  }
+  const bases = new Set([path.dirname(RAIZ), path.dirname(path.dirname(RAIZ)), path.dirname(path.dirname(path.dirname(RAIZ)))])
+  for (const base of bases) {
+    for (const entrada of fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)) {
+      const dir = path.join(base, entrada)
+      try {
+        if (JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).name !== nombre) continue
+        // Descartar el workspace del CRM (raíz pnpm; su servicio real vive en apps/web)
+        if (fs.existsSync(path.join(dir, 'pnpm-workspace.yaml'))) continue
+        if (!fs.existsSync(path.join(dir, 'src', 'server.ts'))) continue
+        return dir
+      } catch { /* no es un repo candidato */ }
+    }
+  }
+  throw new Error(`${etiqueta}: repo no encontrado (define ${envVar})`)
+}
+
+async function esperarSalud(base, etiqueta, proceso, presupuestoMs = 60_000) {
+  const inicio = Date.now()
+  while (Date.now() - inicio < presupuestoMs) {
+    try {
+      const r = await fetch(`${base}/api/health`)
+      if (r.ok || r.status === 404) return true
+    } catch { /* aún no arranca */ }
+    if (proceso.exitCode !== null) throw new Error(`${etiqueta} terminó antes de saludar (exit ${proceso.exitCode})`)
+    await esperar(500)
+  }
+  return false
+}
+
+async function S7_crm_caido() {
+  console.log('\nS7 — CRM CAÍDO: 2A/2B NO envían y quedan en SKIPPED_*_UNAVAILABLE (evidencia de ESTADO, no solo guard SENT=0)')
+  // Puerto garantizado MUERTO: se reserva, se lee y se cierra — nada escucha ahí.
+  const puertoMuerto = await new Promise((resolver) => {
+    const s = net.createServer()
+    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolver(p)) })
+  })
+  const CRM_MUERTO = `http://127.0.0.1:${puertoMuerto}`
+  ok('puerto muerto reservado — nada escucha en él', Number.isInteger(puertoMuerto) && puertoMuerto > 0, String(puertoMuerto))
+
+  const dirA = descubrirRepo('2A', 'E2E_WP_DIR', 'whatspower')
+  const dirB = descubrirRepo('2B', 'E2E_ULTRA_DIR', 'whatspower-ultra')
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-b2-crm-muerto-'))
+  const hijos = []
+  const puertosLibres = await new Promise((resolver) => {
+    const s1 = net.createServer(); const s2 = net.createServer(); let a; let b
+    s1.listen(0, '127.0.0.1', () => { a = s1.address().port; s2.listen(0, '127.0.0.1', () => { b = s2.address().port; s1.close(() => s2.close(() => resolver([a, b]))) }) })
+  })
+  const [puertoA, puertoB] = puertosLibres
+  const A2_MUERTO = `http://127.0.0.1:${puertoA}`
+  const B2_MUERTO = `http://127.0.0.1:${puertoB}`
+
+  const envSatelites = {
+    ...process.env,
+    CRM_PORT_MODE: 'whatspower-crm',
+    WHATSPOWER_CRM_URL: CRM_MUERTO,
+    WHATSPOWER_CRM_BOT_API_KEYS: `${ORG}:${BOT_KEY}`,
+    WHATSPOWER_CRM_CACHE_TTL_MS: '3000',
+    ALLOW_REAL_DISPATCH: 'false',
+    NODE_ENV: '',
+  }
+  try {
+    // 2A aislado: BD temporal propia (WP_DB_PATH / WP_REPLAY_DB_PATH)
+    hijos.push(spawn('node', ['--experimental-strip-types', 'src/server.ts'], {
+      cwd: dirA,
+      env: { ...envSatelites, TRANSPORT: 'mock', PORT: String(puertoA), WP_DB_PATH: path.join(tmp, '2a.db'), WP_REPLAY_DB_PATH: path.join(tmp, 'replay.db'), ORG_SERVICE_CREDENTIALS: `${ORG}:${CRED_2A}`, WEBHOOK_SECRETS: `${ORG}:${SECRETO_2A}` },
+      stdio: 'ignore',
+    }))
+    // 2B aislado: BD temporal propia (BROADCAST_DB_PATH) + horario ampliado de laboratorio
+    hijos.push(spawn('node', ['--experimental-strip-types', 'src/server.ts'], {
+      cwd: dirB,
+      env: { ...envSatelites, PORT: String(puertoB), BROADCAST_DB_PATH: path.join(tmp, '2b.db'), ADMIN_API_KEYS: `${ORG}:${ADMIN_KEY}`, TRANSPORT_ENGINE: '', BUSINESS_HOURS_START: '0', BUSINESS_HOURS_END: '24' },
+      stdio: 'ignore',
+    }))
+    const saludA = await esperarSalud(A2_MUERTO, '2A(caído-CRM)', hijos[0])
+    ok('2A aislado arriba (apuntando al CRM muerto)', saludA, A2_MUERTO)
+    const saludB = await esperarSalud(B2_MUERTO, '2B(caído-CRM)', hijos[1])
+    ok('2B aislado arriba (apuntando al CRM muerto)', saludB, B2_MUERTO)
+
+    // S7a — la CREACIÓN de campaña en 2B falla CERRADA (el pre-filtro no puede
+    // leer al dueño: jamás se inventa una clasificación).
+    const crear = await http(B2_MUERTO, '/api/campaigns', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${ADMIN_KEY}` },
+      body: JSON.stringify({ name: 'E2E CRM caído', templateSpintax: 'Hola {a|b}', csvContent: `phone,name\n${C3},Sintetica`, organizationId: ORG }),
+    })
+    ok('2B: creación de campaña con dueño caído NO abre (fail-closed del pre-filtro)', crear.res.status >= 400, `status ${crear.res.status}`)
+
+    // S7b — el ítem YA EN COLA (sembrado directo, única vía SQL de laboratorio)
+    // queda en SKIPPED_SUPPRESSION_UNAVAILABLE: la compuerta JIT D1 actuó antes
+    // de cualquier despacho — evidencia de ESTADO, no un contador SENT=0.
+    const db = new DatabaseSync(path.join(tmp, '2b.db'))
+    const cmp = 'cmp_e2e_crm_muerto'
+    const ahora = Math.floor(Date.now() / 1000)
+    db.prepare(`INSERT INTO campaigns (id, organization_id, name, template_spintax, status, total_targets, created_at) VALUES (?, ?, ?, ?, 'RUNNING', 1, ?)`)
+      .run(cmp, ORG, 'E2E CRM caído (ítem en cola)', 'Hola {a|b}', ahora)
+    db.prepare(`INSERT INTO campaign_items (id, campaign_id, organization_id, contact_phone, contact_name, status, retry_count, idempotency_key) VALUES (?, ?, ?, ?, ?, 'PENDING', 0, ?)`)
+      .run('it_e2e_crm_muerto_1', cmp, ORG, C3, 'Sintetica', 'idem_e2e_crm_muerto_1')
+    db.close()
+    const paso = await http(B2_MUERTO, `/api/campaigns/${cmp}/step`, { method: 'POST', headers: { authorization: `Bearer ${ADMIN_KEY}` } })
+    ok('2B: el paso del engine corrió con el dueño caído', paso.res.status === 200, JSON.stringify(paso.json))
+    const detalle = await http(B2_MUERTO, `/api/campaigns/${cmp}`, { headers: { authorization: `Bearer ${ADMIN_KEY}` } })
+    const items = detalle.json?.items ?? []
+    const estado = items[0]?.status
+    const razon = items[0]?.errorReason || items[0]?.error_reason || ''
+    ok('2B: el ítem quedó SKIPPED_SUPPRESSION_UNAVAILABLE (la compuerta JIT falló cerrada — NO es la salvaguarda del guard)', estado === 'SKIPPED_SUPPRESSION_UNAVAILABLE', `status=${estado} razon=${razon}`)
+    ok('2B: nada despachado (dispatched_at NULL y sent_count 0)', (items[0]?.dispatchedAt ?? null) === null && (detalle.json?.sentCount ?? detalle.json?.sent_count ?? 0) === 0, JSON.stringify(items[0] ?? {}))
+
+    // S7c — 2A con el dueño caído: el inbound se responde suppression_unavailable
+    const cuerpo = JSON.stringify({
+      eventId: `e2e_muerto_${Date.now()}`,
+      orgId: ORG,
+      correlationId: `corr_muerto_${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      channel: 'whatsapp',
+      contact: { phone: C3 },
+      message: { id: `m_muerto_${Date.now()}`, text: 'hola', type: 'text' },
+    })
+    const timestamp = String(Date.now())
+    const firma = firmaInbound(timestamp, cuerpo)
+    const r = await http(A2_MUERTO, '/api/inbound', { method: 'POST', headers: { 'x-signature-sha256': firma, 'x-timestamp': timestamp }, body: cuerpo })
+    ok('2A: inbound con dueño caído → suppression_unavailable (nada se envía)', r.res.status === 200 && r.json?.actionTaken === 'suppression_unavailable', JSON.stringify(r.json))
+  } finally {
+    for (const h of hijos) { try { h.kill('SIGTERM') } catch {} }
+    await esperar(300)
+    for (const h of hijos) { try { h.kill('SIGKILL') } catch {} }
+    try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {}
+  }
+}
+
 // ─── ejecución ───
 console.log('== E2E TRI-SERVICIO B2 — CRM-WHATSPOWER + WHATSPOWER (2A) + WHATSPOWER-ULTRA (2B) ==')
 console.log(`   CRM=${CRM}  2A=${A2}  2B=${B2}  org=${ORG}  TTL caché=${TTL}ms  (SENT=0: transportes simulados)`)
@@ -262,6 +417,7 @@ await S3_reactivar()
 await S4_candados_la_dueno_arbitra()
 await S5_campania_2b_lee_consentimiento_del_dueño()
 await S6_sin_consentimiento_en_el_dueno_no_envia()
+await S7_crm_caido()
 
 console.log(`\n== RESUMEN E2E B2: ${checks - fallos}/${checks} checks OK · ${fallos} fallos ==`)
 process.exit(fallos === 0 ? 0 : 1)
