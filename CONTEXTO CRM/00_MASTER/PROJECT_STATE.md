@@ -49,3 +49,8 @@
 - **Regla operativa:** en instalaciones por cliente, `ALLOW_SIGNUP` **debe mantenerse en `false`** (el primer registro crea la organización `principal` y cierra el alta pública).
 - **Qué ocurre con más de una organización no-demo:** aunque la sesión web aisla por `organizationId`, `resolveInstanceOrg()` (`apps/web/src/server/agents/bot/auth.ts`, determinista por `ORDER BY created_at, id`) fija **API v1 (`/api/v1/*`), `/api/bot/*` y OAuth del MCP** exclusivamente a la organización principal (más antigua). Si existe más de una organización no-demo en la BD, se registra un aviso claro en consola y `pnpm doctor` lo reporta (`checkOrganizacionesInstancia`), rechazando con `401` las llaves API de otras organizaciones para no mezclar datos en silencio.
 - **Trabajo futuro:** ver [`PENDIENTES.md`](PENDIENTES.md). La multi-organización por llave/sesión para ChatX quedó RESUELTA (D-035): `ORG_RESOLUCION=instancia|llave|sesion` en `apps/web/src/server/organizations/resolucion-org.ts`, con el modo `instancia` congelado por pruebas de regresión.
+
+## Regla de entrega por fase (CI y reportes)
+
+- Todo reporte de fase debe incluir las salidas reales de `corepack pnpm -r typecheck`, `corepack pnpm -r lint` y `corepack pnpm -r build` (además de las pruebas).
+- El workflow de CI (`.github/workflows/ci.yml`) ejecuta `typecheck`, `lint`, `test` y `build` en cada `pull_request` y bloquea el PR si cualquiera falla.

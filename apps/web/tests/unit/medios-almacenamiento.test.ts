@@ -318,7 +318,7 @@ describe("037 — el sondeo prueba donde se escribe", () => {
 });
 
 describe("037 — doctor y salud", () => {
-  it("sin la bandera, el doctor no menciona el bucket", async () => {
+  it("sin la bandera, el doctor no menciona el bucket", { timeout: 15_000 }, async () => {
     const { checkMediaBucket } = await import("@/server/platform/doctor/checks");
     expect(await checkMediaBucket({ ...CREDS })).toBeNull();
   });

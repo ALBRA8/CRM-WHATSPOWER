@@ -21,10 +21,20 @@ export const CANAL_DEFAULT: Canal = "whatsapp";
  * sean dos contactos distintos. Los prefijos se escriben en minúsculas y
  * el resto viaja tal cual (es un id opaco de la plataforma).
  */
+export function parseCanal(raw: string): Canal {
+  const canal = CANALES.find((c) => c === raw);
+  if (!canal) {
+    throw new Error(`Canal inválido: ${raw}. Permitidos: ${CANALES.join(", ")}`);
+  }
+  return canal;
+}
+
 export function normalizarContacto(entrada: string): string {
   const s = entrada.trim();
   const conPrefijo = /^(bsuid|ig|tt|fb):(.+)$/i.exec(s);
-  if (conPrefijo) return `${conPrefijo[1].toLowerCase()}:${conPrefijo[2].trim()}`;
+  const prefijo = conPrefijo?.[1];
+  const resto = conPrefijo?.[2];
+  if (prefijo && resto) return `${prefijo.toLowerCase()}:${resto.trim()}`;
   // Teléfono en cualquier formato humano (espacios, «+», guiones, paréntesis):
   // solo si es esencialmente numérico se compacta a dígitos.
   if (/^[\d\s()+.-]+$/.test(s) && /\d/.test(s)) return s.replace(/\D/g, "");

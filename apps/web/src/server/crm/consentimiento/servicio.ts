@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { ACCIONES_AUDIT, registrarAuditoria, type ActorAudit } from "@/lib/audit";
-import { normalizarContacto } from "./modelo";
+import { normalizarContacto, parseCanal } from "./modelo";
 
 /**
  * B1 (ADR-001 §1) — capa de BD del consentimiento y la supresión. Es la
@@ -31,6 +31,7 @@ export async function consultarEstado(
   channel: string,
   contactoRaw: string
 ): Promise<EstadoContacto> {
+  const canal = parseCanal(channel);
   const contacto = normalizarContacto(contactoRaw);
   const db = getDb();
   const consent = await db
@@ -39,7 +40,7 @@ export async function consultarEstado(
     .where(
       and(
         eq(schema.contactConsent.organizationId, organizationId),
-        eq(schema.contactConsent.channel, channel),
+        eq(schema.contactConsent.channel, canal),
         eq(schema.contactConsent.contacto, contacto)
       )
     )
@@ -50,7 +51,7 @@ export async function consultarEstado(
     .where(
       and(
         eq(schema.contactSuppression.organizationId, organizationId),
-        eq(schema.contactSuppression.channel, channel),
+        eq(schema.contactSuppression.channel, canal),
         eq(schema.contactSuppression.contacto, contacto)
       )
     )
@@ -81,6 +82,7 @@ export async function fijarConsentimiento(
   },
   actor: ActorDecision
 ): Promise<EstadoContacto> {
+  const canal = parseCanal(decision.channel);
   const contacto = normalizarContacto(decision.contacto);
   const db = getDb();
   await db
@@ -88,7 +90,7 @@ export async function fijarConsentimiento(
     .values({
       id: newId("contactConsent"),
       organizationId,
-      channel: decision.channel,
+      channel: canal,
       contacto,
       consentido: decision.consentido,
       fuente: decision.fuente ?? actor.fuente,
@@ -119,9 +121,9 @@ export async function fijarConsentimiento(
     action: ACCIONES_AUDIT.consentimientoFijado,
     entity: "contact_consent",
     entityId: contacto,
-    meta: { canal: decision.channel, consentido: decision.consentido, fuente: decision.fuente ?? actor.fuente },
+    meta: { canal, consentido: decision.consentido, fuente: decision.fuente ?? actor.fuente },
   });
-  return consultarEstado(organizationId, decision.channel, contacto);
+  return consultarEstado(organizationId, canal, contacto);
 }
 
 /** Añade/actualiza la supresión («no contactar») de un contacto. */
@@ -136,6 +138,7 @@ export async function suprimirContacto(
   },
   actor: ActorDecision
 ): Promise<EstadoContacto> {
+  const canal = parseCanal(decision.channel);
   const contacto = normalizarContacto(decision.contacto);
   const db = getDb();
   await db
@@ -143,7 +146,7 @@ export async function suprimirContacto(
     .values({
       id: newId("contactSuppression"),
       organizationId,
-      channel: decision.channel,
+      channel: canal,
       contacto,
       motivo: decision.motivo,
       fuente: decision.fuente ?? actor.fuente,
@@ -171,9 +174,9 @@ export async function suprimirContacto(
     action: ACCIONES_AUDIT.supresionAnadida,
     entity: "contact_suppression",
     entityId: contacto,
-    meta: { canal: decision.channel, motivo: decision.motivo, fuente: decision.fuente ?? actor.fuente },
+    meta: { canal, motivo: decision.motivo, fuente: decision.fuente ?? actor.fuente },
   });
-  return consultarEstado(organizationId, decision.channel, contacto);
+  return consultarEstado(organizationId, canal, contacto);
 }
 
 /**
@@ -186,6 +189,7 @@ export async function quitarSupresion(
   datos: { contacto: string; channel: string },
   actor: ActorDecision
 ): Promise<EstadoContacto> {
+  const canal = parseCanal(datos.channel);
   const contacto = normalizarContacto(datos.contacto);
   const db = getDb();
   const borradas = await db
@@ -193,7 +197,7 @@ export async function quitarSupresion(
     .where(
       and(
         eq(schema.contactSuppression.organizationId, organizationId),
-        eq(schema.contactSuppression.channel, datos.channel),
+        eq(schema.contactSuppression.channel, canal),
         eq(schema.contactSuppression.contacto, contacto)
       )
     )
@@ -206,8 +210,8 @@ export async function quitarSupresion(
       action: ACCIONES_AUDIT.supresionQuitada,
       entity: "contact_suppression",
       entityId: contacto,
-      meta: { canal: datos.channel, fuente: actor.fuente },
+      meta: { canal, fuente: actor.fuente },
     });
   }
-  return consultarEstado(organizationId, datos.channel, contacto);
+  return consultarEstado(organizationId, canal, contacto);
 }
