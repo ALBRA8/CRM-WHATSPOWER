@@ -53,6 +53,24 @@ export function estadoContactable(
   return { consentido, suprimido, contactable: consentido === true && !suprimido };
 }
 
+/**
+ * D-044 — Qué bloquea una baja dentro del CRM.
+ *
+ * Una PLANTILLA es envío PROACTIVO: inicia la conversación o la reabre con
+ * dinero de la reputation de la plantilla. A un contacto que pidió «no
+ * contactar» no se le manda, punto.
+ *
+ * Una RESPUESTA dentro de la ventana la provocó el contacto (escribió él), así
+ * que no se bloquea: se AVISA en la Bandeja y queda la decisión en manos de la
+ * persona. Tampoco bloquea el consentimiento: es de marketing, no de servicio.
+ *
+ * Solo la supresión bloquea, y solo lo proactivo. La regla vive aquí, pura,
+ * para que no se reinterprete en cada punto de envío.
+ */
+export function bloqueaEnvioProactivo(estado: { suprimido: boolean }): boolean {
+  return estado.suprimido;
+}
+
 export const canalSchema = z.enum(CANALES).default(CANAL_DEFAULT);
 
 const contactoSchema = z

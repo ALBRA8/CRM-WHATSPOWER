@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CANAL_DEFAULT,
+  bloqueaEnvioProactivo,
   consentimientoConsultaSchema,
   consentimientoPostSchema,
   estadoContactable,
@@ -96,5 +97,33 @@ describe("la decisión del negocio deja huella en la bitácora", () => {
     expect(ACCIONES_AUDIT.supresionAnadida).toBe("contact.suppressed");
     expect(ACCIONES_AUDIT.supresionQuitada).toBe("contact.unsuppressed");
     expect(Object.values(ACCIONES_AUDIT).every((a) => !a.startsWith("lock."))).toBe(true);
+  });
+});
+
+/**
+ * D-044 — Qué bloquea una baja dentro del CRM. La regla que se congela:
+ * la SUPRESIÓN bloquea lo PROACTIVO (plantilla, que inicia o reabre la
+ * conversación); una respuesta dentro de la ventana la provocó el contacto y
+ * no se bloquea. El consentimiento es de marketing y TAMPOCO bloquea el
+ * servicio: por eso son dos predicados distintos y no uno.
+ */
+describe("D-044: la supresión bloquea lo proactivo, no la respuesta", () => {
+  it("con supresión viva, la plantilla no se manda", () => {
+    expect(bloqueaEnvioProactivo({ suprimido: true })).toBe(true);
+  });
+
+  it("sin supresión, la plantilla se manda", () => {
+    expect(bloqueaEnvioProactivo({ suprimido: false })).toBe(false);
+  });
+
+  it("sin consentimiento de marketing se puede RESPONDER: el silencio no es baja", () => {
+    const estado = estadoContactable(false, false);
+    expect(estado.contactable).toBe(false); // no sirve para campañas
+    expect(bloqueaEnvioProactivo(estado)).toBe(false); // sí sirve para atender
+  });
+
+  it("la supresión manda aunque haya consentimiento vivo", () => {
+    const estado = estadoContactable(true, true);
+    expect(bloqueaEnvioProactivo(estado)).toBe(true);
   });
 });
