@@ -2,6 +2,7 @@ import { z } from "zod";
 import { apiError, parseBody } from "@/lib/api";
 import {
   adquirirCandado,
+  conversacionDeContacto,
   conversacionDeLaOrg,
   estadoCandado,
   liberarCandado,
@@ -16,6 +17,21 @@ import {
  *
  * Fail-closed en el contrato: un 409 `lock_held` NO es un error del cliente
  * sino la señal de no enviar por ese hilo mientras el lease viva.
+ *
+ * B2 (D-041): dos adiciones para el CrmPort de 2A/2B —
+ *  1) TODA respuesta confirma la organización (campo `organizationId`): sin
+ *     eco o con eco desajustado, el satélite rechaza la respuesta
+ *     (TENANT_UNVERIFIED / TENANT_MISMATCH) — mismo contrato que ya aplican
+ *     las superficies internas de 2A.
+ *  2) GET acepta `?contacto=…` (teléfono/identidad) como alternativa a
+ *     `?conversationId=`: resuelve la conversación vigente del contacto con
+ *     la MISMA regla de `/api/bot/context` y devuelve además ese
+ *     `conversationId`, para que el satélite que llegó por teléfono pueda
+ *     adquirir/liberar el candado en la operación siguiente. Sin
+ *     conversación no puede haber candado: responde `locked:false` con
+ *     `conversationId:null` (respuesta definida, no un error). La
+ *     adquisición y la liberación siguen requiriendo `conversationId`
+ *     explícito: no se crean conversaciones desde la superficie del candado.
  */
 
 const holderSchema = z
@@ -24,7 +40,14 @@ const holderSchema = z
   .min(1, "falta el holder (quién retiene el candado)")
   .max(64, "el holder no puede pasar de 64 caracteres");
 
-const lockConsultaSchema = z.object({ conversationId: z.string().trim().min(1) });
+const lockConsultaSchema = z
+  .object({
+    conversationId: z.string().trim().min(1).optional(),
+    contacto: z.string().trim().min(1).max(320).optional(),
+  })
+  .refine((v) => Boolean(v.conversationId) !== Boolean(v.contacto), {
+    message: "indica conversationId O contacto (una sola llave)",
+  });
 
 const lockPostSchema = z.object({
   conversationId: z.string().trim().min(1),
@@ -37,13 +60,14 @@ const lockDeleteSchema = z.object({
   holder: holderSchema,
 });
 
-function lockVivo(holder: string, leaseUntil: Date): Response {
+function lockVivo(organizationId: string, holder: string, leaseUntil: Date): Response {
   return Response.json(
     {
       error: {
         code: "lock_held",
         message: `La conversación está retenida por ${holder} hasta ${leaseUntil.toISOString()}`,
       },
+      organizationId,
       locked: true,
       holder,
       leaseUntil: leaseUntil.toISOString(),
@@ -52,30 +76,45 @@ function lockVivo(holder: string, leaseUntil: Date): Response {
   );
 }
 
-function queryDe(req: Request): { ok: true; data: { conversationId: string } } | { ok: false; response: Response } {
-  const q = new URL(req.url).searchParams;
-  const parsed = lockConsultaSchema.safeParse({ conversationId: q.get("conversationId") ?? "" });
-  if (!parsed.success) {
-    return {
-      ok: false,
-      response: apiError(422, "invalid_params", "conversationId: falta el id de la conversación"),
-    };
-  }
-  return { ok: true, data: parsed.data };
-}
-
-/** GET /api/bot/lock?conversationId=… — estado vivo del candado. */
+/** GET /api/bot/lock?conversationId=… (o ?contacto=…) — estado vivo del candado. */
 export async function lockGet(organizationId: string, req: Request): Promise<Response> {
-  const q = queryDe(req);
-  if (!q.ok) return q.response;
+  const q = new URL(req.url).searchParams;
+  const parsed = lockConsultaSchema.safeParse({
+    conversationId: q.get("conversationId") ?? undefined,
+    contacto: q.get("contacto") ?? undefined,
+  });
+  if (!parsed.success) {
+    const detail = parsed.error.issues
+      .map((i) => `${i.path.join(".") || "query"}: ${i.message}`)
+      .join("; ");
+    return apiError(422, "invalid_params", detail || "falta conversationId o contacto");
+  }
   try {
-    if (!(await conversacionDeLaOrg(organizationId, q.data.conversationId))) {
-      return apiError(404, "not_found", "Conversación no encontrada");
+    let conversationId = parsed.data.conversationId ?? null;
+    if (!conversationId && parsed.data.contacto) {
+      conversationId = await conversacionDeContacto(organizationId, parsed.data.contacto);
+      // Sin conversación no puede haber candado: respuesta definida, no error.
+      if (!conversationId) {
+        return Response.json({
+          ok: true,
+          organizationId,
+          conversationId: null,
+          contacto: parsed.data.contacto,
+          locked: false,
+          holder: null,
+          leaseUntil: null,
+        });
+      }
+    } else if (conversationId) {
+      if (!(await conversacionDeLaOrg(organizationId, conversationId))) {
+        return apiError(404, "not_found", "Conversación no encontrada");
+      }
     }
-    const estado = await estadoCandado(organizationId, q.data.conversationId);
+    const estado = await estadoCandado(organizationId, conversationId!);
     return Response.json({
       ok: true,
-      conversationId: q.data.conversationId,
+      organizationId,
+      conversationId,
       locked: estado.locked,
       holder: estado.holder,
       leaseUntil: estado.leaseUntil ? estado.leaseUntil.toISOString() : null,
@@ -110,9 +149,10 @@ export async function lockPost(organizationId: string, req: Request): Promise<Re
     console.error("[locks] adquisición fallida (fail-closed):", err instanceof Error ? err.message : err);
     return Response.json({ ok: false, reason: "db_unavailable" }, { status: 503 });
   }
-  if (!r.ok) return lockVivo(r.holder, r.leaseUntil);
+  if (!r.ok) return lockVivo(organizationId, r.holder, r.leaseUntil);
   return Response.json({
     ok: true,
+    organizationId,
     conversationId: body.data.conversationId,
     locked: true,
     holder: r.holder,
@@ -139,6 +179,11 @@ export async function lockDelete(organizationId: string, req: Request): Promise<
     console.error("[locks] liberación fallida:", err instanceof Error ? err.message : err);
     return Response.json({ ok: false, reason: "db_unavailable" }, { status: 503 });
   }
-  if (!r.ok) return lockVivo(r.holder, r.leaseUntil);
-  return Response.json({ ok: true, conversationId: body.data.conversationId, locked: false });
+  if (!r.ok) return lockVivo(organizationId, r.holder, r.leaseUntil);
+  return Response.json({
+    ok: true,
+    organizationId,
+    conversationId: body.data.conversationId,
+    locked: false,
+  });
 }

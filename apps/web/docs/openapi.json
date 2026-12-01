@@ -276,6 +276,10 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "description": "Eco de la organización dueña de la respuesta. El CrmPort (2A/2B) lo exige: sin eco o desajustado, la respuesta se rechaza (TENANT_UNVERIFIED / TENANT_MISMATCH)."
                     }
                   }
                 }
@@ -369,6 +373,10 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "description": "Eco de la organización dueña de la respuesta. El CrmPort (2A/2B) lo exige: sin eco o desajustado, la respuesta se rechaza (TENANT_UNVERIFIED / TENANT_MISMATCH)."
                     }
                   }
                 }
@@ -623,26 +631,36 @@
     "/api/bot/lock": {
       "get": {
         "summary": "Estado del candado de una conversación",
-        "description": "Arrendamiento (lease): `leaseUntil` vencido = libre. La expiración es el apagado, jamás un flag.",
+        "description": "Arrendamiento (lease): `leaseUntil` vencido = libre. La expiración es el apagado, jamás un flag. B2 (D-041): acepta `contacto` como llave alternativa (una sola de las dos).",
         "parameters": [
           {
             "name": "conversationId",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "Llave por conversación. Alternativa: `contacto` (una de las dos)."
+          },
+          {
+            "name": "contacto",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Llave por contacto (teléfono normalizado o `bsuid:`/`ig:`/`fb:`/`tt:`). Resuelve la conversación vigente con la misma regla de `/api/bot/context`; sin conversación responde `locked:false` con `conversationId:null` (no es un error). B2 (D-041) para el CrmPort."
           }
         ],
         "responses": {
           "200": {
-            "description": "`{ ok, conversationId, locked, holder, leaseUntil }`"
+            "description": "`{ ok, organizationId, conversationId, locked, holder, leaseUntil }` Con `contacto`, `conversationId` es el resuelto (o `null` si el contacto no tiene conversación)."
           },
           "404": {
             "description": "Conversación no encontrada"
           },
           "422": {
-            "description": "Falta conversationId"
+            "description": "Falta conversationId o contacto (o llegan las dos)"
           }
         }
       },
@@ -679,13 +697,13 @@
         },
         "responses": {
           "200": {
-            "description": "`{ ok, locked:true, holder, leaseUntil, acquiredAt, renovado }`"
+            "description": "`{ ok, organizationId, locked:true, holder, leaseUntil, acquiredAt, renovado }` El 409 `lock_held` también lleva `organizationId`."
           },
           "404": {
             "description": "Conversación no encontrada"
           },
           "409": {
-            "description": "Candado vivo de otro dueño — fail-closed: NO enviar por ese hilo",
+            "description": "Candado vivo de otro dueño — fail-closed: NO enviar por ese hilo Incluye `organizationId`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -738,13 +756,13 @@
         },
         "responses": {
           "200": {
-            "description": "`{ ok, locked:false }`"
+            "description": "`{ ok, organizationId, locked:false }` El 409 `lock_held` también lleva `organizationId`."
           },
           "404": {
             "description": "Conversación no encontrada"
           },
           "409": {
-            "description": "Lo retiene otro dueño"
+            "description": "Lo retiene otro dueño Incluye `organizationId`."
           },
           "422": {
             "description": "Body inválido"
@@ -1179,6 +1197,10 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "description": "Eco de la organización dueña de la respuesta. El CrmPort (2A/2B) lo exige: sin eco o desajustado, la respuesta se rechaza (TENANT_UNVERIFIED / TENANT_MISMATCH)."
                     }
                   }
                 }
@@ -1265,6 +1287,10 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "description": "Eco de la organización dueña de la respuesta. El CrmPort (2A/2B) lo exige: sin eco o desajustado, la respuesta se rechaza (TENANT_UNVERIFIED / TENANT_MISMATCH)."
                     }
                   }
                 }

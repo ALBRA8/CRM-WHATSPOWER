@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { getDb, getSql, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
+import { findContactByIdentity } from "@/server/conversations/inbox/identity";
 
 /**
  * B1 (ADR-001 §1) — candados de conversación, propiedad del CRM. La
@@ -154,4 +155,36 @@ export async function conversacionDeLaOrg(
     )
     .limit(1);
   return filas.length > 0;
+}
+
+/**
+ * B2 (D-041) — la conversación vigente de un CONTACTO, para quien llega al
+ * candado por teléfono/identidad (los satélites 2A/2B hablan de
+ * (organización, contacto), el candado del CRM va por conversación). La
+ * regla es EXACTAMENTE la de `/api/bot/context` (misma resolución publicada):
+ * contacto por identidad (con la reconciliación de la ingesta) y su primera
+ * conversación real (la del Laboratorio jamás se resuelve por identidad).
+ * `null` = sin conversación: NO puede haber candado, la lectura responde
+ * `locked:false` con `conversationId:null` — no es un error.
+ */
+export async function conversacionDeContacto(
+  organizationId: string,
+  contacto: string
+): Promise<string | null> {
+  // findContactByIdentity normaliza la identidad por sí misma (parseIdentity:
+  // teléfono → la misma normalización del webhook; prefijos bsuid:/ig:/fb:/tt:).
+  const contactoDb = await findContactByIdentity(organizationId, contacto);
+  if (!contactoDb) return null;
+  const filas = await getDb()
+    .select({ id: schema.conversation.id })
+    .from(schema.conversation)
+    .where(
+      and(
+        eq(schema.conversation.organizationId, organizationId),
+        eq(schema.conversation.contactId, contactoDb.id),
+        eq(schema.conversation.isTest, false)
+      )
+    )
+    .limit(1);
+  return filas[0]?.id ?? null;
 }

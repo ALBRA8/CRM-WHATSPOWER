@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
  * — la expiración es el apagado, jamás un flag. Los locks de 2A migran a la
  * dueña (B3) y 2B consulta JIT (B4).
  *
- * GET    /api/bot/lock?conversationId=…
+ * GET    /api/bot/lock?conversationId=…   (o ?contacto=… — B2, D-041)
  * POST   /api/bot/lock {conversationId, holder, ttlSegundos?}
  * DELETE /api/bot/lock {conversationId, holder}
  *

@@ -645,7 +645,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`{ ok, contacto, consentido, suprimido, contactable, consentFuente, consentActualizado }`"
+            "description": "`{ ok, organizationId, contacto, consentido, suprimido, contactable, consentFuente, consentActualizado }`"
           },
           "503": {
             "description": "Base de datos no disponible"
@@ -1323,20 +1323,30 @@
     "/lock": {
       "get": {
         "summary": "Estado del candado de una conversación",
-        "description": "Permiso: read. Lease: `leaseUntil` vencido = libre.",
+        "description": "Permiso: read. Lease: `leaseUntil` vencido = libre. B2 (D-041): acepta `contacto` como llave alternativa (una sola de las dos).",
         "parameters": [
           {
             "name": "conversationId",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "Llave por conversación. Alternativa: `contacto` (una de las dos)."
+          },
+          {
+            "name": "contacto",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Llave por contacto (teléfono normalizado o `bsuid:`/`ig:`/`fb:`/`tt:`). Resuelve la conversación vigente con la misma regla de `/api/bot/context`; sin conversación responde `locked:false` con `conversationId:null` (no es un error). B2 (D-041) para el CrmPort."
           }
         ],
         "responses": {
           "200": {
-            "description": "`{ ok, conversationId, locked, holder, leaseUntil }`"
+            "description": "`{ ok, organizationId, conversationId, locked, holder, leaseUntil }` Con `contacto`, `conversationId` es el resuelto (o `null` si el contacto no tiene conversación)."
           },
           "404": {
             "description": "Conversación no encontrada"
@@ -1375,13 +1385,13 @@
         },
         "responses": {
           "200": {
-            "description": "`{ ok, locked:true, holder, leaseUntil, acquiredAt, renovado }`"
+            "description": "`{ ok, organizationId, locked:true, holder, leaseUntil, acquiredAt, renovado }` El 409 `lock_held` también lleva `organizationId`."
           },
           "404": {
             "description": "Conversación no encontrada"
           },
           "409": {
-            "description": "Candado vivo de otro dueño"
+            "description": "Candado vivo de otro dueño Incluye `organizationId`."
           }
         }
       },
@@ -1412,13 +1422,13 @@
         },
         "responses": {
           "200": {
-            "description": "`{ ok, locked:false }`"
+            "description": "`{ ok, organizationId, locked:false }` El 409 `lock_held` también lleva `organizationId`."
           },
           "404": {
             "description": "Conversación no encontrada"
           },
           "409": {
-            "description": "Lo retiene otro dueño"
+            "description": "Lo retiene otro dueño Incluye `organizationId`."
           }
         }
       }
@@ -1773,7 +1783,7 @@
         },
         "responses": {
           "200": {
-            "description": "`{ ok, contacto, suprimido:true, contactable:false }`"
+            "description": "`{ ok, organizationId, contacto, suprimido:true, contactable:false }`"
           },
           "422": {
             "description": "Body inválido"
@@ -1814,7 +1824,7 @@
         },
         "responses": {
           "200": {
-            "description": "`{ ok, contacto, suprimido:false, contactable }`"
+            "description": "`{ ok, organizationId, contacto, suprimido:false, contactable }`"
           },
           "422": {
             "description": "Body inválido"

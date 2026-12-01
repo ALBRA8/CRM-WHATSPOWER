@@ -24,6 +24,12 @@ import {
  *   organización y llama a los mismos handlers.
  *
  * El actor distingue quién deja la decisión en la bitácora.
+ *
+ * B2 (D-041): TODA respuesta 200 confirma la organización en el campo
+ * `organizationId` — es el eco que el CrmPort de 2A/2B exige para aceptar
+ * una respuesta (TENANT_UNVERIFIED / TENANT_MISMATCH, el mismo contrato que
+ * ya aplican las superficies internas de 2A). Sin ese eco, una respuesta
+ * ambigua se rechaza: jamás se acepta una escritura o lectura no verificada.
  */
 
 export function actorBot(): ActorDecision {
@@ -65,7 +71,7 @@ export async function consentimientoGet(
   if (!q.ok) return q.response;
   try {
     const estado = await consultarEstado(organizationId, q.data.channel, q.data.contacto);
-    return Response.json({ ok: true, channel: q.data.channel, ...estado });
+    return Response.json({ ok: true, organizationId, channel: q.data.channel, ...estado });
   } catch (err) {
     console.error("[consentimiento] consulta fallida (fail-closed):", err instanceof Error ? err.message : err);
     return Response.json(
@@ -84,7 +90,7 @@ export async function consentimientoPost(
   if (!body.ok) return body.response;
   try {
     const estado = await fijarConsentimiento(organizationId, body.data, actor);
-    return Response.json({ ok: true, channel: body.data.channel, ...estado });
+    return Response.json({ ok: true, organizationId, channel: body.data.channel, ...estado });
   } catch (err) {
     console.error("[consentimiento] escritura fallida:", err instanceof Error ? err.message : err);
     return Response.json(
@@ -103,7 +109,7 @@ export async function supresionPost(
   if (!body.ok) return body.response;
   try {
     const estado = await suprimirContacto(organizationId, body.data, actor);
-    return Response.json({ ok: true, channel: body.data.channel, ...estado });
+    return Response.json({ ok: true, organizationId, channel: body.data.channel, ...estado });
   } catch (err) {
     console.error("[supresion] escritura fallida:", err instanceof Error ? err.message : err);
     return Response.json(
@@ -122,7 +128,7 @@ export async function supresionDelete(
   if (!body.ok) return body.response;
   try {
     const estado = await quitarSupresion(organizationId, body.data, actor);
-    return Response.json({ ok: true, channel: body.data.channel, ...estado });
+    return Response.json({ ok: true, organizationId, channel: body.data.channel, ...estado });
   } catch (err) {
     console.error("[supresion] borrado fallido:", err instanceof Error ? err.message : err);
     return Response.json(
