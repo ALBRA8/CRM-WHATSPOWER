@@ -1,7 +1,7 @@
 # CONTEXTO CRM — INDEX
 
-**Estado:** FASE 4 COMPLETADA (S4.1-S4.4) / F5 ENTREGADA / CIERRE OPERATIVO POST-F5 ENTREGADO (sin activación pública) / **PARTE B: ADR-001 APROBADO CON ENMIENDAS (2026-12-01, D-039) — fases B1-B4 sin ejecutar**
-**Última actualización:** 2026-12-01 (aprobación del ADR-001 con las enmiendas de la revisión A-012 §10 — ver SESSION_2026-12-01_APROBACION_ADR001.md)
+**Estado:** FASE 4 COMPLETADA (S4.1-S4.4) / F5 ENTREGADA / CIERRE OPERATIVO POST-F5 ENTREGADO (sin activación pública) / **PARTE B: B1 (D-040) y B2 (D-041) EJECUTADAS · PRs `#1`/`#2`/`#3` EN VERDE EN GITHUB ACTIONS (`integracion/b2-unificacion` → `main` pendiente de fast-forward)**
+**Última actualización:** 2026-12-01 (cierre de integración B2 y CI en verde en los 3 repos — ver `08_SESSIONS/SESSION_2026-12-01_CIERRE_INTEGRACION_B2_CI.md`)
 
 | Área | Archivo | Estado | Propósito |
 |---|---|---|---|

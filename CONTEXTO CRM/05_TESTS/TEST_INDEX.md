@@ -228,3 +228,16 @@ en `ENTREGA_CIERRE_POSTF5.md`. Sin despliegue público.
 | Suite 2B (WHATSPOWER-ULTRA) | **252/252** + tsc limpio | +6 contrato +7 wiring; checks JIT al dueño; dueño caído → SKIPPED_*_UNAVAILABLE |
 | **E2E tri-servicio** | **24/24 · exit=0 · SENT=0** | `apps/web/scripts/e2e-triservicio.mjs`: CRM (next dev, ORG_RESOLUCION=llave) + 2A (:3003) + 2B (:3004) reales por HTTP; `dispatched_at` null en TODOS los ítems de 2B (verificado en BD); guard `DISPATCH_BLOCKED_BY_SAFETY_GUARD` como evidencia de la salvaguarda |
 | Vigías CRM | en verde | rutas 157 (sin rutas nuevas); dominios 15; grafo SIN aristas nuevas (el read-path del candado reusa la resolución de identidad del dominio conversations); OpenAPI bot 16 / v1 28; ACCIONES_AUDIT 10 |
+
+---
+
+## Verificación de integración B2 y CI en los 3 repos (2026-12-01)
+
+| Verificación | Resultado | Evidencia |
+|---|---|---|
+| CRM (`2543a46`) `pnpm -r typecheck` / `lint` / `test` / `build` | **exit `0`** | `apps/web`: `157 passed`, `1899 passed \| 4 skipped (1903)`; `contracts`: `49/49`; `tenant`: `15/15`; `agent-gateway`: `11 passed \| 8 skipped`; `next build` OK |
+| E2E tri-servicio (`e2e-triservicio.mjs`, S0–S7) | **32/32 · exit `0` · SENT=0** | CRM + 2A + 2B reales por HTTP (`ALLOW_REAL_DISPATCH=false`); **S7 (CRM caído)**: `SKIPPED_SUPPRESSION_UNAVAILABLE` en 2B y `suppression_unavailable` en 2A |
+| CRM scripts en BD nueva (`whatspower_b2_scripts_new`) | **exit `0`** | `bateria-multi-tenant.mjs` **26/26** · `verificar-rol-runtime.mjs` **27/27** (`PASSWORD_UNCHANGED=True` en `pg_authid`) · `verificar-restauracion.mjs` (`pg_dump`/`pg_restore`) **5/5** |
+| 2A (`5a5559a`) `tsc` + `check:pii` + `npm test` | **exit `0`** | `44 suites`, `378/378` |
+| 2B (`0c4aab3` / `79531e1` / `0c32690`) | **exit `0`** | `DP-14` aislada `20/20`, suite completa `3/3` (`438/438`), `tsc`, `lint`, `build`, `check:pii`, `scan-secrets`, `scan-secrets-history`, `audit-baseline` (`98/98`, `0` no autorizados) |
+| **CI GitHub Actions (PRs `#1`, `#2`, `#3` → `main`)** | **3/3 SUCCESS** | CRM run `46743929374` (`e185063`, `--frozen-lockfile` + `typecheck` + `lint` + `test` + `build`) · 2A run `46746714675` (`5a5559a`) · 2B run `46748042986` (`0c32690`) |

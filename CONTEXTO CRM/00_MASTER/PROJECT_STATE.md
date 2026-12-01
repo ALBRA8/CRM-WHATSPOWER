@@ -1,7 +1,7 @@
 # PROJECT STATE — CRM WhatsPower
 
 **Estado unificado:** FASE 4 COMPLETADA (S4.1-S4.4) + F5 ENTREGADA + CIERRE OPERATIVO POST-F5 ENTREGADO (sin activación pública: pendiente de aprobación expresa del propietario) + **PARTE B APROBADA (D-039) · FASE B1 EJECUTADA (D-040) · FASE B2 / PARTE C EJECUTADA (D-041): el CrmPort conecta 2A/2B al dueño único con E2E tri-servicio 24/24 SENT=0; B3/B4 a la espera de orden expresa**.
-**Última actualización:** 2026-12-01 (Fase B2/Parte C ejecutada, decisión D-041).
+**Última actualización:** 2026-12-01 (Cierre de integración B2: 3 PRs `#1`/`#2`/`#3` en verde en GitHub Actions; `main` pendiente de fast-forward).
 **Fuente:** ejecución real en sandbox de construcción + documentos rectores de F0-F3.
 
 ## Estado por fase
