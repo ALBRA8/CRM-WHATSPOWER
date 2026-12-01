@@ -223,10 +223,10 @@ en `ENTREGA_CIERRE_POSTF5.md`. Sin despliegue público.
 |---|---|---|
 | Suite unitaria apps/web | **157/157 archivos · 1903/1903** | 6 pruebas B2 nuevas (`superficie-b2`: eco de organización, lock por contacto, 422 con dos llaves) |
 | Arnés B1 re-ejecutado | **28/28 · exit=0** | tras ampliar el contrato (eco + contacto) — sin regresión |
-| Doctor | 0 ✗ | 10 ✓ · 1 aviso (orgs de prueba del arnés) |
+| Doctor | 0 ✗ | 10 ✓ · 1 aviso (orgs de prueba del arnés). **Observación abierta:** la cifra baja de 12 ✓ (B1) a 10 ✓ sin explicación registrada; el doctor no es gate de CI — ver D-042 |
 | Suite 2A (WHATSPOWER) | **320/320** + tsc limpio | +11 contrato del puerto (`crmport-contrato`) +5 wiring (`crmport-wiring`); default `albra` byte a byte el histórico (T-WIRE-01: 0 llamadas) |
 | Suite 2B (WHATSPOWER-ULTRA) | **252/252** + tsc limpio | +6 contrato +7 wiring; checks JIT al dueño; dueño caído → SKIPPED_*_UNAVAILABLE |
-| **E2E tri-servicio** | **24/24 · exit=0 · SENT=0** | `apps/web/scripts/e2e-triservicio.mjs`: CRM (next dev, ORG_RESOLUCION=llave) + 2A (:3003) + 2B (:3004) reales por HTTP; `dispatched_at` null en TODOS los ítems de 2B (verificado en BD); guard `DISPATCH_BLOCKED_BY_SAFETY_GUARD` como evidencia de la salvaguarda |
+| **E2E tri-servicio** | **24/24 · exit=0 · SENT=0** (versión del arnés en B2, sin S7; la versión actual —con S7— da **32/32**, ver la tabla de cierre al final) | `apps/web/scripts/e2e-triservicio.mjs`: CRM (next dev, ORG_RESOLUCION=llave) + 2A (:3003) + 2B (:3004) reales por HTTP; `dispatched_at` null en TODOS los ítems de 2B (verificado en BD); guard `DISPATCH_BLOCKED_BY_SAFETY_GUARD` como evidencia de la salvaguarda |
 | Vigías CRM | en verde | rutas 157 (sin rutas nuevas); dominios 15; grafo SIN aristas nuevas (el read-path del candado reusa la resolución de identidad del dominio conversations); OpenAPI bot 16 / v1 28; ACCIONES_AUDIT 10 |
 
 ---

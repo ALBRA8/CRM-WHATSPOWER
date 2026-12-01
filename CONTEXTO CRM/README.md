@@ -2,8 +2,8 @@
 
 ## Memoria documental de continuidad del proyecto CRM WHATSPOWER (WhatsPower)
 
-**Estado:** FASE 4 COMPLETADA (S4.1-S4.4) / F5 ENTREGADA / CIERRE OPERATIVO POST-F5 ENTREGADO
-**Última actualización:** 2026-11-28
+**Estado:** FASE 4 COMPLETADA (S4.1-S4.4) / F5 ENTREGADA / CIERRE OPERATIVO POST-F5 ENTREGADO / PARTE B: B1 (D-040) y B2 (D-041) EJECUTADAS; B3/B4 sin ejecutar
+**Última actualización:** 2026-12-01
 **Propósito:** conservar decisiones, auditorías, hallazgos, pruebas, integraciones, fallos, sesiones y conocimiento necesarios para construir el CRM SaaS multi-tenant WhatsPower sin repetir investigaciones y sin contradecir lo ya decidido.
 
 ## Naturaleza de esta memoria
@@ -43,8 +43,8 @@ reemplaza al código y sus pruebas.
 CONTEXTO CRM/
 ├── README.md
 ├── INDEX.md
-├── 00_MASTER/ (INSTRUCCION_MAESTRA, PROJECT_STATE, ARCHITECTURE, MULTI_TENANT, ROADMAP, MATRIZ_PARIDAD, GLOSSARY)
-├── 01_DECISIONS/DECISION_LOG.md
+├── 00_MASTER/ (INSTRUCCION_MAESTRA, PROJECT_STATE, PENDIENTES, ARQUITECTURA_MAESTRA, MODELO_MULTI_TENANT, ROADMAP, MATRIZ_PARIDAD, GLOSSARY)
+├── 01_DECISIONS/ (DECISION_LOG, ADR-001_PROPIEDAD_UNICA)
 ├── 02_PROCESSES/PROCESS_INDEX.md
 ├── 03_FINDINGS/FINDINGS_INDEX.md
 ├── 04_AUDITS/ (AUDIT_INDEX + REPOSITORIOS_AUDITORIA)

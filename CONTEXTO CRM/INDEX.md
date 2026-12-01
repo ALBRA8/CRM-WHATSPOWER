@@ -1,7 +1,7 @@
 # CONTEXTO CRM — INDEX
 
 **Estado:** FASE 4 COMPLETADA (S4.1-S4.4) / F5 ENTREGADA / CIERRE OPERATIVO POST-F5 ENTREGADO (sin activación pública) / **PARTE B: B1 (D-040) y B2 (D-041) EJECUTADAS · PRs `#1`/`#2`/`#3` EN VERDE EN GITHUB ACTIONS (`integracion/b2-unificacion` → `main` pendiente de fast-forward)**
-**Última actualización:** 2026-12-01 (cierre de integración B2 y CI en verde en los 3 repos — ver `08_SESSIONS/SESSION_2026-12-01_CIERRE_INTEGRACION_B2_CI.md`)
+**Última actualización:** 2026-12-01 (cierre de integración B2, D-042 y corrección de contradicciones documentales — ver `08_SESSIONS/SESSION_2026-12-01_CIERRE_INTEGRACION_B2_CI.md`)
 
 | Área | Archivo | Estado | Propósito |
 |---|---|---|---|
@@ -12,8 +12,8 @@
 | Master | `00_MASTER/ROADMAP_CONSTRUCCION.md` | APROBADO (F3) | fases F0-F12 con sprints y criterios de aceptación |
 | Master | `00_MASTER/MATRIZ_PARIDAD_VOCERO.md` | VIVA | 156 capacidades: conservadas / adaptadas / pendientes |
 | Master | `00_MASTER/GLOSSARY.md` | V1 | términos del proyecto |
-| Decisions | `01_DECISIONS/DECISION_LOG.md` | POPULATED (D-001..D-039) | decisiones arquitectónicas, de integración y de proceso |
-| Decisions | `01_DECISIONS/ADR-001_PROPIEDAD_UNICA.md` | **APROBADO CON ENMIENDAS (2026-12-01, D-039)** | propiedad única por capacidad en el producto de 3 niveles; enmiendas E-1..E-8 de la revisión A-012 incorporadas (§7 del ADR); fases B1-B4 SIN EJECUTAR (orden expresa fase a fase); Parte C conserva su aprobación separada |
+| Decisions | `01_DECISIONS/DECISION_LOG.md` | POPULATED (D-001..D-042) | decisiones arquitectónicas, de integración y de proceso |
+| Decisions | `01_DECISIONS/ADR-001_PROPIEDAD_UNICA.md` | **APROBADO CON ENMIENDAS (2026-12-01, D-039) · B1/B2 EJECUTADAS; B3/B4 SIN EJECUTAR** | propiedad única por capacidad en el producto de 3 niveles; enmiendas E-1..E-8 de la revisión A-012 incorporadas (§7 del ADR); B1 (D-040) y B2 (D-041) ejecutadas, B3/B4 esperan orden expresa fase a fase |
 | Processes | `02_PROCESSES/PROCESS_INDEX.md` | POPULATED | procesos de trabajo: aceptación, reversión, paridad, licencias |
 | Findings | `03_FINDINGS/FINDINGS_INDEX.md` | POPULATED (F-001..F-010) | hallazgos de auditoría y construcción con evidencia |
 | Audits | `04_AUDITS/AUDIT_INDEX.md` | POPULATED | auditorías de los 6 repos + auditoría del monorepo |
@@ -33,8 +33,8 @@
 - **F5 (2026-11-28):** preparación y validación de producción entregada sin exposición pública: rol runtime `whatspower_runtime` verificado 24/24 (D-025), backplane SSE LISTEN/NOTIFY 6/6 (D-024), backups con restauración verificada 5/5 y persistencia/crash PASS (D-026), checklist del puente (D-028), secretos y observabilidad — `ENTREGA_F5.md`, commits `52372f6`/`ff691d9`.
 - **CIERRE POST-F5 (2026-11-28):** validación ampliada conservando los estados publicados (`ff691d9` CRM / `7f6e908` cerebro): R11 primera ejecución real 11/11 (ráfaga 700 sin OOM), controles del puente frescos (runtime 24/24, SSE 6/6, respaldo→restauración 5/5, persistencia/crash PASS, adaptador↔cerebro real 19/19), contabilidad honesta 281 checks con evidencia individual / 0 FAIL — `ENTREGA_CIERRE_POSTF5.md`, commit `dc7d153`.
 - **REBRAND (2026-11-28):** identidad de marca única **CRM WhatsPower** (D-030): renombrado completo en 383 archivos + 4 rutas (`git mv`; paquetes `@whatspower/*`, env `CRM_WHATSPOWER_VERSION`/`WHATSPOWER_API_KEY`, cabeceras `x-whatspower-*`, MCP `configurar_whatspower`, imagen `ghcr.io/albra8/crm-whatspower`, specs `001-whatspower-core`, plugin `plugin/whatspower`); sin reescritura de historial; cerebro `7f6e908` intacto.
-- **PARTE B — ADR-001 (2026-12-01):** entregado como PROPUESTA (D-038, commit `ebad987`, con cancelación de `services/flows` y `services/campaigns`); revisión técnica A-012 con 2A/2B clonados y suites en verde (commit `a1c9ca8`); **APROBADO por el propietario con las enmiendas §10** (D-039): E-1..E-8 incorporadas al ADR, lockfile higienizado (H-06), licencias H-08 registradas. NINGUNA fase ejecutada todavía.
+- **PARTE B — ADR-001 (2026-12-01):** entregado como PROPUESTA (D-038, commit `ebad987`, con cancelación de `services/flows` y `services/campaigns`); revisión técnica A-012 con 2A/2B clonados y suites en verde (commit `a1c9ca8`); **APROBADO por el propietario con las enmiendas §10** (D-039): E-1..E-8 incorporadas al ADR, lockfile higienizado (H-06), licencias H-08 registradas. **B1 EJECUTADA (D-040)** y **B2/Parte C EJECUTADA (D-041)**; B3/B4 sin ejecutar. Lo posterior a D-041 (corrección de la caché, S7, auditorías A-013/A-014) queda en **D-042**.
 
 ## Próximo hito
 
-Aprobación expresa del propietario del informe de cierre post-F5 (`ENTREGA_CIERRE_POSTF5.md`). Con ella y con host de despliegue ≥8 GB: corrida E2E continua completa (302) y checklist del puente (D-028) ejecutados en el despliegue real, con secretos gestionados en el entorno. La activación para clientes y cualquier exposición pública requieren autorización expresa (mandato F5 §7). En paralelo: la Fase B1 del ADR-001 aprobado (consentimiento/supresión/locks en el CRM) está lista para ordenarse de forma expresa; la Parte C (`CrmPort`, Fase B2) conserva su aprobación separada.
+Aprobación expresa del propietario del informe de cierre post-F5 (`ENTREGA_CIERRE_POSTF5.md`). Con ella y con host de despliegue ≥8 GB: corrida E2E continua completa (302) y checklist del puente (D-028) ejecutados en el despliegue real, con secretos gestionados en el entorno. La activación para clientes y cualquier exposición pública requieren autorización expresa (mandato F5 §7). En paralelo: las fases **B3 (2A) y B4 (2B)** del ADR-001 aprobado esperan orden expresa, una por una; antes de los borrados de espejos falta la superficie CRM de export/erasure (Ley 1581).

@@ -77,5 +77,5 @@
 
 ## 4. Conclusión
 
-- De los 22 commits analizados de las 5 ramas no integradas: **13 INTEGRADOS** (2A impl ×2, 2B fase2 ×12 con 1 commit de seguimiento que documenta los fixtures del lado principal, 2B impl ×4 — los 12 de fase2 cuentan como integrados en un merge), **6 CUBIERTOS/SUPERADOS** por B2/B3/B4 con propiedad demostrada en código y tests existentes, **3 DESCARTADOS** (docs sustituidos por las auditorías de este CRM).
+- De los **26 commits** analizados de las 5 ramas no integradas: **18 INTEGRADOS** (2A impl ×2, 2B fase2 ×12 —cuentan como integrados en un merge, más 1 commit de seguimiento `aa1f8ca` que documenta los fixtures del lado principal—, 2B impl ×4), **5 CUBIERTOS/SUPERADOS** por B2/B3/B4 con propiedad demostrada en código y tests existentes, **3 DESCARTADOS** (docs sustituidos por las auditorías de este CRM). Recuento por rama: 2A fix 4 (2 cubiertos + 2 descartados), 2A impl 2 (2 integrados), 2B fix 4 (2 cubiertos + 1 superado + 1 descartado), 2B fase2 12 (integrados), 2B impl 4 (integrados).
 - Ninguna rama remota fue borrada; ningún merge usó rebase; `main` no fue tocado en ningún repo.

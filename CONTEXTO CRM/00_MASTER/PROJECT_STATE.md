@@ -1,6 +1,6 @@
 # PROJECT STATE — CRM WhatsPower
 
-**Estado unificado:** FASE 4 COMPLETADA (S4.1-S4.4) + F5 ENTREGADA + CIERRE OPERATIVO POST-F5 ENTREGADO (sin activación pública: pendiente de aprobación expresa del propietario) + **PARTE B APROBADA (D-039) · FASE B1 EJECUTADA (D-040) · FASE B2 / PARTE C EJECUTADA (D-041): el CrmPort conecta 2A/2B al dueño único con E2E tri-servicio 24/24 SENT=0; B3/B4 a la espera de orden expresa**.
+**Estado unificado:** FASE 4 COMPLETADA (S4.1-S4.4) + F5 ENTREGADA + CIERRE OPERATIVO POST-F5 ENTREGADO (sin activación pública: pendiente de aprobación expresa del propietario) + **PARTE B APROBADA (D-039) · FASE B1 EJECUTADA (D-040) · FASE B2 / PARTE C EJECUTADA (D-041): el CrmPort conecta 2A/2B al dueño único con E2E tri-servicio 32/32 SENT=0 (24/24 en la corrida de B2, con la versión del arnés sin S7); B3/B4 a la espera de orden expresa**.
 **Última actualización:** 2026-12-01 (Cierre de integración B2: 3 PRs `#1`/`#2`/`#3` en verde en GitHub Actions; `main` pendiente de fast-forward).
 **Fuente:** ejecución real en sandbox de construcción + documentos rectores de F0-F3.
 
@@ -42,7 +42,7 @@
 
 **Pendiente antes de activar para clientes** (requiere autorización expresa del propietario): aprobación del informe de cierre; corrida E2E continua completa (302) en el host de despliegue ≥8 GB; checklist del puente (D-028) ejecutado en el despliegue real con secretos gestionados en el entorno; decisión de activación comercial.
 
-**PARTE B (2026-12-01):** ADR-001 APROBADO por el propietario con las enmiendas de la revisión A-012 §10 (D-039). El plan §5 del ADR queda aprobado pero NINGUNA fase se ha ejecutado: la Fase B1 (consentimiento/supresión/locks en el CRM) espera orden expresa; B2/Parte C (`CrmPort`) conserva su aprobación separada. Higiene E-7/H-06 ejecutada (lockfile sin importers obsoletos); premisa legal H-08 registrada en `MATRIZ_LICENCIAS.md`.
+**PARTE B (2026-12-01):** ADR-001 APROBADO por el propietario con las enmiendas de la revisión A-012 §10 (D-039). Estado de ejecución del plan §5: **B1 EJECUTADA (D-040)** y **B2/Parte C EJECUTADA (D-041)**; **B3 y B4 NO ejecutadas** — requieren orden expresa del propietario. Higiene E-7/H-06 ejecutada (lockfile sin importers obsoletos); premisa legal H-08 registrada en `MATRIZ_LICENCIAS.md`. Todo lo hecho después de D-041 (corrección de la caché del puerto, S7 del E2E, correcciones de tipos y CI, auditorías A-013/A-014) queda registrado en **D-042**.
 
 ## Despliegue por cliente (`ALLOW_SIGNUP=false` y alcance de `resolveInstanceOrg`)
 
