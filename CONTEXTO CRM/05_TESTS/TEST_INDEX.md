@@ -241,3 +241,17 @@ en `ENTREGA_CIERRE_POSTF5.md`. Sin despliegue público.
 | 2A (`5a5559a`) `tsc` + `check:pii` + `npm test` | **exit `0`** | `44 suites`, `378/378` |
 | 2B (`0c4aab3` / `79531e1` / `0c32690`) | **exit `0`** | `DP-14` aislada `20/20`, suite completa `3/3` (`438/438`), `tsc`, `lint`, `build`, `check:pii`, `scan-secrets`, `scan-secrets-history`, `audit-baseline` (`98/98`, `0` no autorizados) |
 | **CI GitHub Actions (PRs `#1`, `#2`, `#3` → `main`)** | **3/3 SUCCESS** | CRM run `46743929374` (`e185063`, `--frozen-lockfile` + `typecheck` + `lint` + `test` + `build`) · 2A run `46746714675` (`5a5559a`) · 2B run `46748042986` (`0c32690`) |
+
+---
+
+## Verificación del aislamiento de BD y su interlock (2026-12-01, D-043)
+
+| Verificación | Resultado | Evidencia |
+|---|---|---|
+| Estado de la BD del proyecto | **0/38 tablas org-scoped con RLS** · rol `whatspower` **SUPERUSER** · `app.current_org` = `null` | consultas a `pg_class`/`pg_roles` sobre PostgreSQL 16 local |
+| `pnpm doctor` (sección nueva «Aislamiento de BD (RLS)») | **✓ «RLS no aplicada (0/38): el aislamiento efectivo es scoped()»** | salida real del CLI compilado (`esbuild` + `node`) |
+| BD desechable con `infra/sql/003_rls_policies.sql` aplicado · rol dueño superusuario | **aviso «INERTE»** — «2 filas sin contexto · 2 con contexto» | la política existe y no filtra: PostgreSQL la ignora para SUPERUSER |
+| Misma BD · rol `NOSUPERUSER NOBYPASSRLS` | **✗** — «0 filas sin contexto · 2 con contexto: la app NO fija app.current_org» | fail-closed real: activarlo sin contexto deja la app ciega |
+| Pruebas unitarias del evaluador (todas las ramas) | **10 nuevas · `doctor.test.ts` 36/36** | `node node_modules/vitest/vitest.mjs run tests/unit/doctor.test.ts` |
+
+La BD desechable y el rol de prueba se eliminaron al terminar; ninguna base ni rol del proyecto se modificó.

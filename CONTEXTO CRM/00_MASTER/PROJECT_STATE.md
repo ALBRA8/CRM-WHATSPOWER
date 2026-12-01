@@ -35,6 +35,7 @@
 - **L1/L2 (licencias): ACTUALIZADO 2026-12-01 (H-08, D-039)** — WHATSPOWER y WHATSPOWER-ULTRA son MIT (F-003/L2 superados; portar código con atribución ya es decisión de negocio, no legal). Resta solo CRM-ALBRA sin licencia (congelado, D-008: especificación sí, código no).
 - **O1 (operación): RESUELTO EN F5** — backups automáticos programables + ciclo de restauración verificado (5/5) y persistencia/crash PASS; programación por cron/systemd documentada (D-026).
 - **A1 (SSE mono-instancia): RESUELTO EN F5** — backplane LISTEN/NOTIFY (`SSE_BACKPLANE=postgres`) probado contra PostgreSQL real 6/6; `off` por defecto conserva el comportamiento de una instancia (D-024).
+- **A2 (aislamiento de BD): ABIERTO (2026-12-01, D-043)** — RLS no aplicada (0/38 tablas org-scoped) y, con el rol actual (superusuario), **inerte**; con el rol runtime la app vería 0 filas porque no fija `app.current_org`. La valla efectiva hoy es `scoped()`. `pnpm doctor` → «Aislamiento de BD (RLS)» reporta el estado de cada despliegue; el orden para cerrarlo está en `PENDIENTES.md` §8.
 
 ## Próximo paso
 

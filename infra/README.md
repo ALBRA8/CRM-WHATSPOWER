@@ -59,6 +59,14 @@ La app hoy aisla con `scoped()` + AsyncLocalStorage (primera valla) y la valla
 de BD está probada como segunda valla (batería 26/26 + R1-R7). El corte
 completo de rol queda como trabajo operativo declarado, no como hecho.
 
+**Superusuario: la RLS es INERTE (D-043).** PostgreSQL **ignora** las políticas
+RLS para un rol `SUPERUSER`, aunque tengan `FORCE`. El `postgres`/`whatspower`
+de los compose lo es, así que hoy —aunque se aplique `003`— la valla de BD **no
+muerde**: el aislamiento efectivo es `scoped()`. `pnpm doctor` (sección
+«Aislamiento de BD (RLS)») dice cuál de los estados es el del despliegue (no
+aplicada · inerte · parcial · efectiva) y **falla** si el rol está sujeto a RLS
+sin contexto, que es como dejaría la app viendo 0 filas.
+
 ## 6. Backups, restauración y recuperación (F5)
 
 ```bash
@@ -101,13 +109,18 @@ instancias y cada instancia entrega cada evento exactamente una vez. `off`
 
 ## Reglas de operación
 
-1. La aplicación NUNCA se conecta con el rol dueño de los objetos: cuando el
+1. **No apliques `003_rls_policies.sql` «para probar» en una base con datos**
+   (D-043): con el rol dueño (superusuario) no mejora el aislamiento, y la
+   vuelta atrás no es trivial (la política no se borra sola). El orden para
+   activar la valla de verdad está en `CONTEXTO CRM/00_MASTER/PENDIENTES.md` §8:
+   contexto por transacción → rol runtime → aplicar `003` → `pnpm doctor` en ✓.
+2. La aplicación NUNCA se conecta con el rol dueño de los objetos: cuando el
    corte esté completo, `DATABASE_URL_RUNTIME` apuntará a `whatspower_runtime`
    (005). **HOY NO:** falta fijar `app.current_org` por transacción (§5 punto 4)
    — hasta entonces, dejar `DATABASE_URL_RUNTIME` SIN definir; definirla ahora
    deja la app viendo 0 filas por el fail-closed de la RLS.
-2. `SET LOCAL app.current_org = '<orgId>'` al inicio de cada transacción (sin fugas de pool).
-3. Ninguna migración destructiva sin backup + revisión + staging (P-009).
-4. El super-admin opera con su propio rol y con auditoría obligatoria de cada acceso.
-5. Un respaldo que nunca se restauró no es un respaldo: correr el ciclo de
+3. `SET LOCAL app.current_org = '<orgId>'` al inicio de cada transacción (sin fugas de pool).
+4. Ninguna migración destructiva sin backup + revisión + staging (P-009).
+5. El super-admin opera con su propio rol y con auditoría obligatoria de cada acceso.
+6. Un respaldo que nunca se restauró no es un respaldo: correr el ciclo de
    restauración verificada tras cada cambio de versión de BD o de estrategia.
