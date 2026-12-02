@@ -40,14 +40,32 @@ type Estado = {
 
 export function QrCard({ onCambio }: { onCambio?: () => void }) {
   const [estado, setEstado] = useState<Estado | null>(null);
+  const [inicializado, setInicializado] = useState(false);
   const [oculta, setOculta] = useState(false);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cambio = useRef(onCambio);
   cambio.current = onCambio;
+  const seqRef = useRef(0);
+  const enVueloRef = useRef(false);
+  const montadoRef = useRef(true);
 
-  const recargar = useCallback(async () => {
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+    };
+  }, []);
+
+  const recargar = useCallback(async (forzar = false) => {
+    if (enVueloRef.current && !forzar) return;
+    enVueloRef.current = true;
+    const seq = ++seqRef.current;
     const res = await fetch(API, { cache: "no-store" }).catch(() => null);
+    enVueloRef.current = false;
+    if (!montadoRef.current || seq !== seqRef.current) return;
+
+    setInicializado(true);
     if (!res) {
       setError("Sin conexión con el servidor.");
       return;
@@ -56,14 +74,20 @@ export function QrCard({ onCambio }: { onCambio?: () => void }) {
       setOculta(true);
       return;
     }
-    if (res.ok) {
-      setError(null);
-      setEstado((await res.json()) as Estado);
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as {
+        error?: { message?: string };
+      } | null;
+      setError(data?.error?.message ?? `Error del puente QR (${res.status}).`);
+      return;
     }
+    setOculta(false);
+    setError(null);
+    setEstado((await res.json()) as Estado);
   }, []);
 
   useEffect(() => {
-    void recargar();
+    void recargar(true);
   }, [recargar]);
 
   // Mientras el QR vive (o la sesión se está armando), se pregunta al puente
@@ -73,27 +97,35 @@ export function QrCard({ onCambio }: { onCambio?: () => void }) {
     estado?.puente.state === "waiting_qr" || estado?.puente.state === "connecting";
   useEffect(() => {
     if (!vivo) return;
-    const t = setInterval(() => void recargar(), 3000);
+    const t = setInterval(() => void recargar(false), 3000);
     return () => clearInterval(t);
   }, [vivo, recargar]);
 
   async function accion(metodo: "POST" | "DELETE") {
+    if (cargando) return;
     setCargando(true);
     setError(null);
-    const res = await fetch(API, { method: metodo }).catch(() => null);
+    const seq = ++seqRef.current;
+    const res = await fetch(API, { method: metodo, cache: "no-store" }).catch(() => null);
+    if (!montadoRef.current) return;
     setCargando(false);
     if (!res) return setError("Sin conexión con el servidor.");
     if (!res.ok) {
       const data = (await res.json().catch(() => null)) as {
         error?: { message?: string };
       } | null;
-      return setError(data?.error?.message ?? "No se pudo completar la operación.");
+      const msg =
+        res.status === 404
+          ? "El puente QR no está configurado en esta instancia (WA_QR_BRIDGE_URL / WA_QR_BRIDGE_SECRET)."
+          : (data?.error?.message ?? "No se pudo completar la operación.");
+      return setError(msg);
     }
-    await recargar();
+    if (seq !== seqRef.current) return;
+    await recargar(true);
     cambio.current?.();
   }
 
-  if (oculta) return null;
+  if (!inicializado || oculta) return null;
 
   const p = estado?.puente;
   const fila = estado?.connection ?? null;

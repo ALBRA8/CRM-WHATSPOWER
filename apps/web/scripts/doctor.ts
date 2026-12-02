@@ -22,6 +22,7 @@ import {
   checkMediaBucket,
   checkMediaDir,
   checkOrganizacionesInstancia,
+  checkPuenteQr,
   checkSuperficieConsentimiento,
   checkWhatsApp,
   evaluateComposeEnv,
@@ -92,6 +93,9 @@ if (!env) {
     // se informa junto al resto de la base — el dueño único se ve en el doctor.
     section("Consentimiento y candados (B1)", [await checkSuperficieConsentimiento()]);
     section("WhatsApp", await checkWhatsApp());
+    // D-045 — El puente QR es un proceso aparte: sin esta línea, «no se pudo
+    // conectar» no decía si faltaba configuración o si el proceso estaba apagado.
+    section("Puente QR (opcional)", [await checkPuenteQr(process.env)]);
     await getSql()
       .end({ timeout: 1 })
       .catch(() => {});
