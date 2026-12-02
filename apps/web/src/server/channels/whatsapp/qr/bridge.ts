@@ -31,12 +31,28 @@ export function puenteQrConfig(): QrBridgeConfig | null {
   const baseUrl = env.WA_QR_BRIDGE_URL?.trim();
   const secret = env.WA_QR_BRIDGE_SECRET?.trim();
   if (!baseUrl || !secret) return null;
+  let url: URL;
   try {
-    new URL(baseUrl);
+    url = new URL(baseUrl);
   } catch {
     return null;
   }
+  // Una credencial embebida en la URL (`http://user:pass@host`) acabaría en
+  // logs y en mensajes de error. El secreto tiene su propia variable: si la
+  // URL las lleva, la configuración se considera inválida (fail-closed) y el
+  // doctor lo dice con el arreglo exacto.
+  if (url.username || url.password) return null;
   return { baseUrl: baseUrl.replace(/\/+$/, ""), secret };
+}
+
+/** `host:puerto` del puente, para mensajes que digan QUÉ no responde (sin secreto). */
+export function destinoPuente(cfg: QrBridgeConfig): string {
+  try {
+    const u = new URL(cfg.baseUrl);
+    return u.port ? `${u.hostname}:${u.port}` : u.hostname;
+  } catch {
+    return "el puente configurado";
+  }
 }
 
 /** Firma un cuerpo: HMAC-SHA256(cuerpo + timestamp, secreto). */
@@ -149,11 +165,21 @@ async function llamarPuente<T>(
     }
     return { ok: true, data: (text ? JSON.parse(text) : null) as T };
   } catch (err) {
-    const message =
-      err instanceof Error && err.name === "TimeoutError"
-        ? "El puente QR no respondió a tiempo"
-        : "No se pudo conectar con el puente QR";
-    return { ok: false, code: "unavailable", message };
+    // El mensaje dice QUÉ no responde y qué hacer: «No se pudo conectar» a
+    // secas dejaba al operador sin saber que el puente es un proceso aparte.
+    const donde = destinoPuente(cfg);
+    if (err instanceof Error && err.name === "TimeoutError") {
+      return {
+        ok: false,
+        code: "unavailable",
+        message: `El puente QR (${donde}) no respondió a tiempo: el proceso está colgado o la máquina está sin recursos.`,
+      };
+    }
+    return {
+      ok: false,
+      code: "unavailable",
+      message: `No se pudo conectar con el puente QR en ${donde}: el proceso no está corriendo. Arráncalo con INICIAR_ECOSISTEMA.bat o con «node services/qr-bridge/daemon.mjs».`,
+    };
   }
 }
 

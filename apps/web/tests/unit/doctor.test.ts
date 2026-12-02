@@ -19,6 +19,7 @@ import {
   evaluateComposeEnv,
   evaluateEnv,
   evaluarAislamiento,
+  evaluarPuenteQr,
   formatResult,
   requiredEnvKeys,
   summarize,
@@ -353,6 +354,12 @@ describe("evaluarAislamiento (segunda valla RLS)", () => {
     expect(r.fix).toContain("003_rls_policies.sql");
   });
 
+  it("RLS parcial con rol superusuario es AVISO, no ✗: ahí la RLS es inerte", () => {
+    const r = evaluarAislamiento({ ...base, conRls: 30, conPolitica: 30, superusuario: true });
+    expect(r.status).toBe("warn");
+    expect(r.detail).toContain("30/38");
+  });
+
   it("RLS activada sin la política tenant_isolation es ✗", () => {
     const r = evaluarAislamiento({ ...base, conPolitica: 36 });
     expect(r.status).toBe("fail");
@@ -394,5 +401,71 @@ describe("evaluarAislamiento (segunda valla RLS)", () => {
   it("tabla de sondeo vacía: no se puede confirmar el contexto", () => {
     const r = evaluarAislamiento({ ...base, filasSinContexto: 0, filasConContexto: 0 });
     expect(r.status).toBe("skip");
+  });
+});
+
+/**
+ * D-045 — El puente QR es un proceso aparte. Lo que se congela es que el
+ * doctor distinga configuración incompleta, URL inválida con credenciales y
+ * proceso apagado, en vez de un «no se pudo conectar» que no dice nada.
+ */
+describe("evaluarPuenteQr (puente QR opcional)", () => {
+  const base = {
+    tieneUrl: true,
+    tieneSecreto: true,
+    urlValida: true,
+    urlConCredenciales: false,
+    secretoLargo: 48,
+    destino: "127.0.0.1:3002" as string | null,
+    alcanzable: true as boolean | null,
+    saludOk: true as boolean | null,
+  };
+
+  it("sin configurar es informativo: el CRM funciona igual", () => {
+    const r = evaluarPuenteQr({ ...base, tieneUrl: false, tieneSecreto: false, secretoLargo: 0 });
+    expect(r.status).toBe("skip");
+    expect(r.detail).toContain("no configurado");
+  });
+
+  it("con una sola variable es ✗ y dice cuál falta", () => {
+    const r = evaluarPuenteQr({ ...base, tieneSecreto: false, secretoLargo: 0 });
+    expect(r.status).toBe("fail");
+    expect(r.detail).toContain("WA_QR_BRIDGE_SECRET");
+  });
+
+  it("URL inválida es ✗", () => {
+    expect(evaluarPuenteQr({ ...base, urlValida: false }).status).toBe("fail");
+  });
+
+  it("credenciales embebidas en la URL son ✗ (no deben acabar en logs)", () => {
+    const r = evaluarPuenteQr({ ...base, urlConCredenciales: true });
+    expect(r.status).toBe("fail");
+    expect(r.detail).toContain("usuario:clave");
+  });
+
+  it("secreto corto es ✗", () => {
+    const r = evaluarPuenteQr({ ...base, secretoLargo: 8 });
+    expect(r.status).toBe("fail");
+    expect(r.detail).toContain("mínimo 16");
+  });
+
+  it("proceso apagado es ✗ y dice cómo arrancarlo", () => {
+    const r = evaluarPuenteQr({ ...base, alcanzable: false });
+    expect(r.status).toBe("fail");
+    expect(r.detail).toContain("127.0.0.1:3002");
+    expect(r.fix).toContain("INICIAR_ECOSISTEMA.bat");
+  });
+
+  it("responde pero sin salud es aviso (secreto distinto, clave de sesiones)", () => {
+    const r = evaluarPuenteQr({ ...base, saludOk: false });
+    expect(r.status).toBe("warn");
+    expect(r.fix).toContain("QR_SESSIONS_KEY");
+  });
+
+  it("configurado y sano es ✓ con el destino y la LONGITUD del secreto, nunca el secreto", () => {
+    const r = evaluarPuenteQr(base);
+    expect(r.status).toBe("ok");
+    expect(r.detail).toContain("127.0.0.1:3002");
+    expect(r.detail).toContain("48 caracteres");
   });
 });

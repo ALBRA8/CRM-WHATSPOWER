@@ -25,6 +25,7 @@ pgdata/
 
 # Logs y temporales
 *.log
+.logs-ecosistema/
 coverage/
 .DS_Store
 Thumbs.db

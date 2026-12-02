@@ -1,0 +1,27 @@
+feat(qr,ecosistema): endurecer el puente QR y hacer verificable el arranque/detención (D-045)
+
+Fallo real en uso: el botón «Conectar por QR» decía «No se pudo conectar con el
+puente QR» sin explicar que el puente es un proceso aparte; DETENER_ECOSISTEMA
+no apagaba nada; e INICIAR declaraba error en un equipo donde el CRM tarda 220 s
+en compilar.
+
+- qr/bridge.ts: el error dice QUÉ no responde (host:puerto) y cómo arrancarlo;
+  distingue «no respondió a tiempo» de «no está corriendo»; una URL con
+  usuario:clave embebidos se rechaza (fail-closed, no debe acabar en logs).
+- doctor: sección «Puente QR (opcional)» con evaluador puro evaluarPuenteQr —
+  no configurado / a medias / URL inválida / URL con credenciales / secreto
+  corto / proceso apagado / responde sin salud / sano. Nunca imprime el secreto.
+- doctor: el veredicto de RLS deja de dar falsos ✗: con rol superusuario o
+  BYPASSRLS una cobertura parcial es aviso (la valla es inerte igual).
+- scripts/arrancar-ecosistema.mjs: --stop mata por PUERTO (netstat) además del
+  registro, verifica que quedaron libres y sale con 1 si algo sobrevive; el
+  arranque espera el CRM 300 s, avisa en vez de abortar y comprueba los puertos.
+- DETENER_ECOSISTEMA.bat: muestra el resultado en vez de cerrarse en silencio.
+- package.json/.gitignore: scripts ecosistema:start/stop y .logs-ecosistema/.
+- qr-card.tsx: se conserva el endurecimiento previo (peticiones solapadas,
+  desmontaje, errores del puente) y se apoya en los mensajes nuevos.
+- Docs: D-045 en DECISION_LOG y rango D-001..D-045 en INDEX.
+
+Evidencia: doctor real 14 ✓ · 0 ✗ · 2 avisos (QR ✓ en 127.0.0.1:3002);
+doctor.test.ts 45/45; ciclo --stop/--start verificado (4 puertos libres,
+pids.json con 5 entradas).

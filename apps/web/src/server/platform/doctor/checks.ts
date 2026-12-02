@@ -816,6 +816,24 @@ export function evaluarAislamiento(h: HechosAislamiento): CheckResult {
     };
   }
 
+  // Con un rol que IGNORA la RLS (superusuario o BYPASSRLS), cualquier estado
+  // de las políticas es inerte: ni una tabla parcial rompe nada ni una completa
+  // protege. Va ANTES de juzgar parcial/completa para no dar un ✗ falso.
+  if (h.superusuario || h.bypassRls) {
+    const cobertura = `${h.conRls}/${h.tablasOrgScoped}`;
+    return {
+      status: "warn",
+      label,
+      detail:
+        `RLS aplicada en ${cobertura} tablas, pero INERTE para este despliegue: ` +
+        `el rol «${h.rol}» ${h.superusuario ? "es SUPERUSER y PostgreSQL ignora la RLS" : "tiene BYPASSRLS"}` +
+        ` · ${sondeo}. El aislamiento efectivo hoy es scoped() (primera valla)`,
+      fix:
+        "es el modo soportado por ahora: la valla de BD solo muerde con DATABASE_URL_RUNTIME (whatspower_runtime), " +
+        "y eso exige el contexto por transacción que aún NO existe (PENDIENTES §8, D-043)",
+    };
+  }
+
   if (h.conRls < h.tablasOrgScoped) {
     const faltan = h.tablasOrgScoped - h.conRls;
     return {
@@ -836,28 +854,17 @@ export function evaluarAislamiento(h: HechosAislamiento): CheckResult {
     };
   }
 
-  const inerte = `RLS aplicada en ${h.conRls}/${h.tablasOrgScoped} tablas, pero INERTE para este despliegue: ` +
-    `el rol «${h.rol}» ${h.superusuario ? "es SUPERUSER y PostgreSQL ignora la RLS" : "tiene BYPASSRLS"}` +
+  // Aquí el rol SÍ está sujeto a la RLS (los casos inertes se resolvieron
+  // arriba): el fail-closed es real y hay que mirar el sondeo.
+  const resumen =
+    `RLS aplicada en ${h.conRls}/${h.tablasOrgScoped} tablas y el rol «${h.rol}» SÍ está sujeto a ella` +
     ` · ${sondeo}`;
 
-  if (h.superusuario || h.bypassRls) {
-    return {
-      status: "warn",
-      label,
-      detail: `${inerte}. El aislamiento efectivo hoy es scoped() (primera valla)`,
-      fix:
-        "es el modo soportado por ahora: la valla de BD solo muerde con DATABASE_URL_RUNTIME (whatspower_runtime), " +
-        "y eso exige el contexto por transacción que aún NO existe (PENDIENTES §8, D-043)",
-    };
-  }
-
-  // Rol sujeto a RLS de verdad: aquí el fail-closed es real y hay que mirar el
-  // sondeo. La app no fija app.current_org, así que sin contexto no ve nada.
   if (h.filasConContexto === null || h.filasSinContexto === null) {
     return {
       status: "warn",
       label,
-      detail: `${inerte}: no se pudo confirmar que la política filtre (sin datos para probar)`,
+      detail: `${resumen}: no se pudo confirmar que la política filtre (sin datos para probar)`,
       fix: "con datos en la instancia, repite pnpm doctor para confirmar el fail-closed",
     };
   }
@@ -873,7 +880,7 @@ export function evaluarAislamiento(h: HechosAislamiento): CheckResult {
     return {
       status: "skip",
       label,
-      detail: `${inerte}: tabla de sondeo vacía, no se puede confirmar que el contexto restaure la visibilidad`,
+      detail: `${resumen}: tabla de sondeo vacía, no se puede confirmar que el contexto restaure la visibilidad`,
     };
   }
   return {
@@ -888,8 +895,7 @@ export function evaluarAislamiento(h: HechosAislamiento): CheckResult {
 }
 
 /** Reúne los hechos del despliegue real (rol, catálogo y un sondeo con/sin contexto). */
-export async function checkAislamientoBd(): Promise<CheckResult> {
-  const db = getSql();
+export async function checkAislamientoBd(): Promise<CheckResult> {  const db = getSql();
   const [rol] = await db`
     SELECT current_user AS nombre,
            COALESCE((SELECT rolsuper FROM pg_roles WHERE rolname = current_user), false) AS superusuario,
@@ -955,4 +961,162 @@ export async function checkAislamientoBd(): Promise<CheckResult> {
   }
 
   return evaluarAislamiento(hechos);
+}
+
+/* ---------- Puente QR (opcional, 080) ---------- */
+
+/**
+ * D-045 — El puente QR es un proceso APARTE. Cuando no está corriendo, la UI
+ * solo decía «No se pudo conectar»; el operador no tenía forma de saber si
+ * faltaba configuración, si el proceso estaba apagado o si el puerto era otro.
+ *
+ * Esta comprobación separa esos tres casos y da el arreglo exacto. El secreto
+ * NUNCA se imprime: solo se informa su longitud y si cumple el mínimo.
+ */
+export type HechosPuenteQr = {
+  tieneUrl: boolean;
+  tieneSecreto: boolean;
+  /** La URL parsea como http(s). */
+  urlValida: boolean;
+  /** La URL lleva usuario:clave embebidos (no debe). */
+  urlConCredenciales: boolean;
+  secretoLargo: number;
+  /** `host:puerto` del puente, sin secreto. */
+  destino: string | null;
+  /** null = no se sondeó (configuración incompleta). */
+  alcanzable: boolean | null;
+  saludOk: boolean | null;
+};
+
+const SECRETO_QR_MINIMO = 16;
+
+export function evaluarPuenteQr(h: HechosPuenteQr): CheckResult {
+  const label = "Puente QR (WhatsApp por QR)";
+
+  if (!h.tieneUrl && !h.tieneSecreto) {
+    return {
+      status: "skip",
+      label,
+      detail:
+        "no configurado: el CRM funciona igual (la tarjeta «Conectar por QR» no aparece). " +
+        "Se enciende con WA_QR_BRIDGE_URL + WA_QR_BRIDGE_SECRET y el servicio de services/qr-bridge",
+    };
+  }
+
+  if (!h.tieneUrl || !h.tieneSecreto) {
+    const falta = !h.tieneUrl ? "WA_QR_BRIDGE_URL" : "WA_QR_BRIDGE_SECRET";
+    return {
+      status: "fail",
+      label,
+      detail: `configuración a medias: falta ${falta}. Con una sola de las dos, la tarjeta no aparece`,
+      fix:
+        "define las DOS con el mismo secreto del puente (QR_BRIDGE_SECRET) o quita la que quede " +
+        "(sin ninguna, el CRM funciona igual)",
+    };
+  }
+
+  if (!h.urlValida) {
+    return {
+      status: "fail",
+      label,
+      detail: "WA_QR_BRIDGE_URL no es una URL válida",
+      fix: "usa la URL base del puente, p. ej. WA_QR_BRIDGE_URL=http://127.0.0.1:3002",
+    };
+  }
+
+  if (h.urlConCredenciales) {
+    return {
+      status: "fail",
+      label,
+      detail: "WA_QR_BRIDGE_URL lleva usuario:clave embebidos (acabarían en logs y mensajes)",
+      fix: "deja la URL limpia (http://host:puerto) y pon el secreto solo en WA_QR_BRIDGE_SECRET",
+    };
+  }
+
+  if (h.secretoLargo < SECRETO_QR_MINIMO) {
+    return {
+      status: "fail",
+      label,
+      detail: `WA_QR_BRIDGE_SECRET mide ${h.secretoLargo} caracteres (mínimo ${SECRETO_QR_MINIMO})`,
+      fix: "genera uno con: openssl rand -hex 24 (el MISMO valor en QR_BRIDGE_SECRET del puente)",
+    };
+  }
+
+  const donde = h.destino ?? "el puente configurado";
+
+  if (h.alcanzable === false) {
+    return {
+      status: "fail",
+      label,
+      detail: `el puente no responde en ${donde}: el proceso está apagado o el puerto es otro`,
+      fix:
+        "arráncalo con INICIAR_ECOSISTEMA.bat (o node services/qr-bridge/daemon.mjs con QR_BRIDGE_PORT=" +
+        `${donde.split(":").at(-1) ?? "3002"}); luego reintenta «Conectar por QR»`,
+    };
+  }
+
+  if (h.saludOk === false) {
+    return {
+      status: "warn",
+      label,
+      detail: `el puente responde en ${donde} pero /v1/health no está ok`,
+      fix: "revisa el log del puente: suele ser QR_SESSIONS_KEY ausente o el secreto distinto del CRM",
+    };
+  }
+
+  return {
+    status: "ok",
+    label,
+    detail: `puente alcanzable en ${donde} · secreto de ${h.secretoLargo} caracteres · sesiones cifradas en el puente`,
+  };
+}
+
+/** Sondea de verdad el puente configurado (nunca imprime el secreto). */
+export async function checkPuenteQr(
+  source: Record<string, string | undefined> = process.env
+): Promise<CheckResult> {
+  const rawUrl = source.WA_QR_BRIDGE_URL?.trim() ?? "";
+  const rawSecret = source.WA_QR_BRIDGE_SECRET?.trim() ?? "";
+  const hechos: HechosPuenteQr = {
+    tieneUrl: rawUrl.length > 0,
+    tieneSecreto: rawSecret.length > 0,
+    urlValida: false,
+    urlConCredenciales: false,
+    secretoLargo: rawSecret.length,
+    destino: null,
+    alcanzable: null,
+    saludOk: null,
+  };
+
+  if (hechos.tieneUrl) {
+    try {
+      const u = new URL(rawUrl);
+      hechos.urlValida = u.protocol === "http:" || u.protocol === "https:";
+      hechos.urlConCredenciales = Boolean(u.username || u.password);
+      hechos.destino = u.port ? `${u.hostname}:${u.port}` : u.hostname;
+    } catch {
+      hechos.urlValida = false;
+    }
+  }
+
+  const puedeSondear =
+    hechos.tieneUrl &&
+    hechos.tieneSecreto &&
+    hechos.urlValida &&
+    !hechos.urlConCredenciales &&
+    hechos.secretoLargo >= SECRETO_QR_MINIMO;
+
+  if (puedeSondear) {
+    try {
+      const res = await fetch(`${rawUrl.replace(/\/+$/, "")}/v1/health`, {
+        signal: AbortSignal.timeout(3000),
+      });
+      hechos.alcanzable = true;
+      hechos.saludOk = res.ok;
+    } catch {
+      hechos.alcanzable = false;
+    }
+  }
+
+  return evaluarPuenteQr(hechos);
 }
