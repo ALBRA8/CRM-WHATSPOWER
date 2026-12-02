@@ -19,6 +19,8 @@ import {
 import { callGraphSend, SendError } from "@/server/conversations/inbox/send";
 import { serializeMessage } from "@/server/conversations/inbox/ingest";
 import type { WebhookValue } from "@/server/conversations/inbox/webhook";
+import { bloqueaEnvioProactivo } from "@/server/crm/consentimiento/modelo";
+import { consultarEstado } from "@/server/crm/consentimiento/servicio";
 
 /** Errores tipados del servicio de plantillas → HTTP en la capa de API. */
 export class TemplateError extends Error {
@@ -28,7 +30,11 @@ export class TemplateError extends Error {
     | "invalid"
     | "not_found"
     | "meta_error"
-    | "meta_unavailable";
+    | "meta_unavailable"
+    /** D-044: el contacto pidió «no contactar» y una plantilla es proactiva. */
+    | "suppressed"
+    /** D-044: no se pudo verificar la supresión (BD caída) → no se envía. */
+    | "suppression_unavailable";
 
   constructor(code: TemplateError["code"], message: string) {
     super(message);
@@ -44,6 +50,8 @@ const TEMPLATE_ERROR_STATUS: Record<TemplateError["code"], number> = {
   not_found: 404,
   meta_error: 422,
   meta_unavailable: 503,
+  suppressed: 409,
+  suppression_unavailable: 503,
 };
 
 export function templateErrorStatus(err: TemplateError): number {
@@ -410,6 +418,30 @@ export async function applyTemplateStatusEvent(
     );
 }
 
+/**
+ * D-044 — La supresión del contacto, con la misma regla fail-closed del
+ * ADR-001: si no se puede verificar (BD caída, tabla sin migrar), NO se asume
+ * «no suprimido». Devuelve el estado o lanza `suppression_unavailable` (503).
+ */
+async function estadoDeSupresion(
+  organizationId: string,
+  waIdentity: string
+): Promise<{ suprimido: boolean }> {
+  try {
+    const estado = await consultarEstado(organizationId, "whatsapp", waIdentity);
+    return { suprimido: estado.suprimido };
+  } catch (err) {
+    console.error(
+      "[plantillas] no se pudo verificar la supresión (fail-closed):",
+      err instanceof Error ? err.message : err
+    );
+    throw new TemplateError(
+      "suppression_unavailable",
+      "No se pudo verificar si este contacto pidió no ser contactado, así que la plantilla NO se envió. Reintenta cuando la base de datos responda."
+    );
+  }
+}
+
 /** Envía una plantilla APROBADA a una conversación (ventana cerrada, FR-051). */
 export async function sendTemplate(input: {
   organizationId: string;
@@ -474,6 +506,18 @@ export async function sendTemplate(input: {
     throw new SendError(
       "sandbox_violation",
       "Conversación de prueba del Laboratorio: el envío real está prohibido"
+    );
+  }
+
+  // D-044 — Una plantilla es envío PROACTIVO (inicia o reabre la conversación).
+  // A un contacto con «no contactar» vivo NO se le manda. Y si la supresión no
+  // se puede verificar, tampoco: silencio no es permiso (misma regla fail-closed
+  // del ADR-001, aplicada al único camino proactivo que tiene el CRM).
+  const estado = await estadoDeSupresion(input.organizationId, row.contact.waIdentity);
+  if (bloqueaEnvioProactivo(estado)) {
+    throw new TemplateError(
+      "suppressed",
+      "Este contacto pidió no ser contactado: la plantilla no se envió. Si la baja ya no aplica, quita la supresión en la ficha del contacto."
     );
   }
 

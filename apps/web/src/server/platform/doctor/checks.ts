@@ -751,3 +751,208 @@ export async function checkSuperficieConsentimiento(): Promise<CheckResult> {
       "superficie: /api/bot/{consentimiento,supresion,lock} + /api/v1/{consentimiento,supresion,lock} (resolveOrganizacion D-035); consumo por 2A/2B desde la Fase B2 (CrmPort)",
   };
 }
+
+/* ---------- Aislamiento de BD (segunda valla: RLS) ---------- */
+
+/**
+ * D-043 — La «segunda valla» del modelo multi-tenant (RLS) se puede aplicar
+ * sin que proteja nada, y el operador no tenía forma de saberlo:
+ *
+ * - PostgreSQL IGNORA la RLS para un rol `SUPERUSER` (el `postgres`/`whatspower`
+ *   de los compose lo es), aunque las políticas tengan `FORCE`. Ese es el modo
+ *   en el que corre el CRM hoy: la valla efectiva es `scoped()` en la app.
+ * - Con un rol sin privilegios (`whatspower_runtime`, `NOBYPASSRLS`) la RLS sí
+ *   muerde, pero la app todavía NO fija `app.current_org` por transacción
+ *   (PENDIENTES §8): definir `DATABASE_URL_RUNTIME` hoy deja TODA consulta de
+ *   dominio en 0 filas.
+ * - Aplicar `003_rls_policies.sql` a medias (lista fija de tablas) deja tablas
+ *   sin política: siempre 0 filas para ese rol.
+ *
+ * Esta comprobación mira HECHOS (rol, catálogo y un sondeo real con y sin
+ * contexto) y dice en voz alta cuál de los tres estados es el del despliegue.
+ * La evaluación es pura (`evaluarAislamiento`) para poder probarla sin Postgres.
+ */
+export type HechosAislamiento = {
+  rol: string;
+  superusuario: boolean;
+  bypassRls: boolean;
+  /** Tablas de public con columna `organization_id` (relkind 'r'). */
+  tablasOrgScoped: number;
+  /** De ellas, con `relrowsecurity`. */
+  conRls: number;
+  /** De ellas, con una política `tenant_isolation` creada. */
+  conPolitica: number;
+  /** Tabla usada para el sondeo funcional (null si no hubo con qué). */
+  tablaSonda: string | null;
+  /** Filas visibles sin contexto. null = no se pudo sondear. */
+  filasSinContexto: number | null;
+  /** Filas visibles con `app.current_org` fijado en la transacción. */
+  filasConContexto: number | null;
+};
+
+export function evaluarAislamiento(h: HechosAislamiento): CheckResult {
+  const label = "Aislamiento de BD (RLS)";
+  const sondeo =
+    h.tablaSonda === null
+      ? "sin sondeo (no hay tabla de dominio con filas para probar)"
+      : `sondeo en ${h.tablaSonda}: ${h.filasSinContexto ?? "?"} filas sin contexto · ${h.filasConContexto ?? "?"} con contexto`;
+
+  if (h.tablasOrgScoped === 0) {
+    return {
+      status: "skip",
+      label,
+      detail: "no hay tablas de dominio con organization_id: nada que aislar todavía",
+    };
+  }
+
+  if (h.conRls === 0) {
+    return {
+      status: "ok",
+      label,
+      detail:
+        `RLS no aplicada (0/${h.tablasOrgScoped} tablas): el aislamiento efectivo es scoped() en la app ` +
+        `(primera valla). La valla de BD se activa con infra/sql/003_rls_policies.sql y solo tiene efecto ` +
+        `con un rol sin privilegios de superusuario`,
+    };
+  }
+
+  if (h.conRls < h.tablasOrgScoped) {
+    const faltan = h.tablasOrgScoped - h.conRls;
+    return {
+      status: "fail",
+      label,
+      detail: `RLS PARCIAL: ${h.conRls}/${h.tablasOrgScoped} tablas org-scoped (${faltan} sin RLS) — las tablas sin política devuelven 0 filas para cualquier rol sujeto a RLS · ${sondeo}`,
+      fix: "re-ejecuta infra/sql/003_rls_policies.sql completo (descubre las tablas dinámicamente y aborta si alguna queda sin política)",
+    };
+  }
+
+  if (h.conPolitica < h.conRls) {
+    const sinPolitica = h.conRls - h.conPolitica;
+    return {
+      status: "fail",
+      label,
+      detail: `RLS activada en ${h.conRls} tablas pero ${sinPolitica} sin la política tenant_isolation: esas tablas devuelven 0 filas siempre · ${sondeo}`,
+      fix: "re-ejecuta infra/sql/003_rls_policies.sql: crea/repone la política tenant_isolation en cada tabla org-scoped",
+    };
+  }
+
+  const inerte = `RLS aplicada en ${h.conRls}/${h.tablasOrgScoped} tablas, pero INERTE para este despliegue: ` +
+    `el rol «${h.rol}» ${h.superusuario ? "es SUPERUSER y PostgreSQL ignora la RLS" : "tiene BYPASSRLS"}` +
+    ` · ${sondeo}`;
+
+  if (h.superusuario || h.bypassRls) {
+    return {
+      status: "warn",
+      label,
+      detail: `${inerte}. El aislamiento efectivo hoy es scoped() (primera valla)`,
+      fix:
+        "es el modo soportado por ahora: la valla de BD solo muerde con DATABASE_URL_RUNTIME (whatspower_runtime), " +
+        "y eso exige el contexto por transacción que aún NO existe (PENDIENTES §8, D-043)",
+    };
+  }
+
+  // Rol sujeto a RLS de verdad: aquí el fail-closed es real y hay que mirar el
+  // sondeo. La app no fija app.current_org, así que sin contexto no ve nada.
+  if (h.filasConContexto === null || h.filasSinContexto === null) {
+    return {
+      status: "warn",
+      label,
+      detail: `${inerte}: no se pudo confirmar que la política filtre (sin datos para probar)`,
+      fix: "con datos en la instancia, repite pnpm doctor para confirmar el fail-closed",
+    };
+  }
+  if (h.filasSinContexto > 0) {
+    return {
+      status: "fail",
+      label,
+      detail: `RLS activa para «${h.rol}», pero NO filtra: ${h.filasSinContexto} filas visibles sin contexto · ${sondeo}`,
+      fix: "revisa que la política tenant_isolation use current_setting('app.current_org', true) y que la tabla tenga FORCE RLS",
+    };
+  }
+  if (h.filasConContexto === 0) {
+    return {
+      status: "skip",
+      label,
+      detail: `${inerte}: tabla de sondeo vacía, no se puede confirmar que el contexto restaure la visibilidad`,
+    };
+  }
+  return {
+    status: "fail",
+    label,
+    detail:
+      `el rol «${h.rol}» está sujeto a RLS y la app NO fija app.current_org: TODA consulta de dominio devuelve 0 filas ` +
+      `· ${sondeo}`,
+    fix:
+      "vuelve al rol dueño (quita DATABASE_URL_RUNTIME) hasta que exista la propagación de contexto por transacción (PENDIENTES §8, D-043)",
+  };
+}
+
+/** Reúne los hechos del despliegue real (rol, catálogo y un sondeo con/sin contexto). */
+export async function checkAislamientoBd(): Promise<CheckResult> {
+  const db = getSql();
+  const [rol] = await db`
+    SELECT current_user AS nombre,
+           COALESCE((SELECT rolsuper FROM pg_roles WHERE rolname = current_user), false) AS superusuario,
+           COALESCE((SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user), false) AS bypass
+  ` as unknown as { nombre: string; superusuario: boolean; bypass: boolean }[];
+
+  const [tablas] = await db`
+    SELECT count(*)::int AS total,
+           count(*) FILTER (WHERE c.relrowsecurity)::int AS con_rls,
+           count(*) FILTER (
+             WHERE EXISTS (
+               SELECT 1 FROM pg_policies p
+                WHERE p.schemaname = 'public' AND p.tablename = c.relname
+                  AND p.policyname = 'tenant_isolation'
+             )
+           )::int AS con_politica
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public' AND c.relkind = 'r'
+       AND EXISTS (
+         SELECT 1 FROM information_schema.columns ic
+          WHERE ic.table_schema = 'public' AND ic.table_name = c.relname
+            AND ic.column_name = 'organization_id'
+       )
+  ` as unknown as { total: number; con_rls: number; con_politica: number }[];
+
+  const hechos: HechosAislamiento = {
+    rol: rol?.nombre ?? "desconocido",
+    superusuario: rol?.superusuario ?? false,
+    bypassRls: rol?.bypass ?? false,
+    tablasOrgScoped: tablas?.total ?? 0,
+    conRls: tablas?.con_rls ?? 0,
+    conPolitica: tablas?.con_politica ?? 0,
+    tablaSonda: null,
+    filasSinContexto: null,
+    filasConContexto: null,
+  };
+
+  // Sondeo funcional: la misma consulta sin contexto y con `app.current_org`
+  // fijado (SET LOCAL vía set_config(..., true): no deja rastro en el pool).
+  const [org] = await db`SELECT id FROM organization ORDER BY created_at, id LIMIT 1` as unknown as { id: string }[];
+  if (org?.id) {
+    // Nombres de una lista FIJA: el identificador no llega nunca de fuera.
+    const candidatas = ["conversation", "contact", "lead"] as const;
+    const existentes = await db`
+      SELECT c.relname::text AS nombre
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind = 'r'
+         AND c.relname = ANY(${candidatas as unknown as string[]})
+    ` as unknown as { nombre: string }[];
+    const sonda = candidatas.find((t) => existentes.some((e) => e.nombre === t));
+    if (sonda) {
+      const sin = await db.unsafe(`SELECT count(*)::int AS n FROM "${sonda}"`);
+      const con = await db.begin(async (tx) => {
+        await tx`SELECT set_config('app.current_org', ${org.id}, true)`;
+        const filas = await tx.unsafe(`SELECT count(*)::int AS n FROM "${sonda}"`);
+        return filas;
+      });
+      hechos.tablaSonda = sonda;
+      hechos.filasSinContexto = (sin[0] as { n: number } | undefined)?.n ?? null;
+      hechos.filasConContexto = (con[0] as { n: number } | undefined)?.n ?? null;
+    }
+  }
+
+  return evaluarAislamiento(hechos);
+}

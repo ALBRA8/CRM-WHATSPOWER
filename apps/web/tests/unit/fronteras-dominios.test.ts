@@ -196,6 +196,10 @@ const GRAFO_CONGELADO: Record<string, number> = {
   // como ya lo hace la ingesta oficial de WhatsApp. Nueva arista consciente.
   "channels->attribution": 1,
   "channels->platform": 1,
+  // D-044 — el envío PROACTIVO (plantilla) pregunta por la supresión al dueño
+  // único de la capacidad (crm/consentimiento, ADR-001 §1): el canal pregunta,
+  // no decide. Arista consciente y en una sola dirección.
+  "channels->crm": 1,
   "conversations->agents": 2,
   "conversations->attribution": 1,
   "conversations->channels": 10,

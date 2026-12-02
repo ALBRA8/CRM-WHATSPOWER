@@ -25,9 +25,9 @@
 | `WHATSPOWER-ULTRA` | ~~Sin `LICENSE`~~ → **ACTUALIZADO 2026-12-01 (A-012/H-08): `LICENSE` MIT completo + `"license": "MIT"`, Copyright (c) 2026 ALBRA** | ~~Ninguna~~ → **MIT** | ALBRA (2026) | Ídem MIT (conservar aviso de copyright y licencia en el producto derivado) | ✅ Verificado en clon `4abc7d1` (A-012) |
 | `AGENTE-GENERAL` v1.0.0 | `LICENSE` (MIT) + `pyproject.toml` `license = {text = "MIT"}` + `THIRD_PARTY_NOTICES.md` | **MIT** + terceros declarados | ALBRA (2026); OpenClaw Foundation para el código adaptado | Ídem MIT + mantener `THIRD_PARTY_NOTICES.md` | ✅ Verificado |
 
-## 3. Hallazgo crítico: dos repositorios sin licencia
+## 3. Hallazgo de licencias: un repositorio sin licencia (CRM-ALBRA)
 
-`CRM-ALBRA` y `WHATSPOWER-ULTRA` son públicos pero **no licenciados**. Consecuencias y caminos:
+`CRM-ALBRA` es público pero **no licenciado**. `WHATSPOWER-ULTRA` estaba en la misma situación y quedó **licenciado MIT el 2026-12-01** (ver la actualización al final de esta sección: H-08/D-039). Consecuencias y caminos (aplican hoy solo a `CRM-ALBRA`):
 
 | Opción | Qué implica | Aplicabilidad |
 |---|---|---|

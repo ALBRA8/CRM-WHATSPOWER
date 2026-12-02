@@ -16,6 +16,7 @@ import { getSql } from "@/lib/db";
 import {
   checkAccesoPrueba,
   checkAi,
+  checkAislamientoBd,
   checkDispatch,
   checkDatabase,
   checkMediaBucket,
@@ -83,6 +84,10 @@ if (!env) {
   section("Adjuntos", [await checkMediaDir(env.MEDIA_DIR), ...(bucket ? [bucket] : [])]);
   if (db.status === "ok") {
     section("Organización", [await checkOrganizacionesInstancia()]);
+    // D-043 — La «segunda valla» (RLS) se puede aplicar sin proteger nada:
+    // el rol SUPERUSER la ignora y el rol de runtime todavía no tiene contexto.
+    // El doctor dice cuál de los estados es el del despliegue.
+    section("Aislamiento de BD (RLS)", [await checkAislamientoBd()]);
     // B1 (ADR-001 §1): la superficie del consentimiento/supresión/candados
     // se informa junto al resto de la base — el dueño único se ve en el doctor.
     section("Consentimiento y candados (B1)", [await checkSuperficieConsentimiento()]);

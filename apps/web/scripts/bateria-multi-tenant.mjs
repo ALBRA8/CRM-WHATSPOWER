@@ -245,9 +245,13 @@ async function main() {
   await rt.unsafe(`SET ROLE app_super`);
   await rt.unsafe(`SET app.super_admin = 'on'`);
   await rt.unsafe(`SET app.super_admin_org = 'platform'`);
-  const superVe = await rt.unsafe(`SELECT count(*)::int AS n FROM audit_log`);
+  const superVe = await rt.unsafe(
+    `SELECT count(*)::int AS n FROM audit_log WHERE organization_id IN ('${ORG_A}', '${ORG_B}')`
+  );
   await rt.unsafe(`SET app.super_admin = 'off'`);
-  const superApagado = await rt.unsafe(`SELECT count(*)::int AS n FROM audit_log`);
+  const superApagado = await rt.unsafe(
+    `SELECT count(*)::int AS n FROM audit_log WHERE organization_id IN ('${ORG_A}', '${ORG_B}')`
+  );
   await rt.unsafe(`RESET ROLE`);
   caso("AUD-4 super-admin solo con contexto explícito (app.super_admin=on + org=platform)",
     superVe[0].n === 3 && superApagado[0].n === 0,

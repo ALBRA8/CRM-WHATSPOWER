@@ -21,10 +21,20 @@ export const CANAL_DEFAULT: Canal = "whatsapp";
  * sean dos contactos distintos. Los prefijos se escriben en minúsculas y
  * el resto viaja tal cual (es un id opaco de la plataforma).
  */
+export function parseCanal(raw: string): Canal {
+  const canal = CANALES.find((c) => c === raw);
+  if (!canal) {
+    throw new Error(`Canal inválido: ${raw}. Permitidos: ${CANALES.join(", ")}`);
+  }
+  return canal;
+}
+
 export function normalizarContacto(entrada: string): string {
   const s = entrada.trim();
   const conPrefijo = /^(bsuid|ig|tt|fb):(.+)$/i.exec(s);
-  if (conPrefijo) return `${conPrefijo[1].toLowerCase()}:${conPrefijo[2].trim()}`;
+  const prefijo = conPrefijo?.[1];
+  const resto = conPrefijo?.[2];
+  if (prefijo && resto) return `${prefijo.toLowerCase()}:${resto.trim()}`;
   // Teléfono en cualquier formato humano (espacios, «+», guiones, paréntesis):
   // solo si es esencialmente numérico se compacta a dígitos.
   if (/^[\d\s()+.-]+$/.test(s) && /\d/.test(s)) return s.replace(/\D/g, "");
@@ -41,6 +51,24 @@ export function estadoContactable(
   suprimido: boolean
 ): { consentido: boolean | null; suprimido: boolean; contactable: boolean } {
   return { consentido, suprimido, contactable: consentido === true && !suprimido };
+}
+
+/**
+ * D-044 — Qué bloquea una baja dentro del CRM.
+ *
+ * Una PLANTILLA es envío PROACTIVO: inicia la conversación o la reabre con
+ * dinero de la reputation de la plantilla. A un contacto que pidió «no
+ * contactar» no se le manda, punto.
+ *
+ * Una RESPUESTA dentro de la ventana la provocó el contacto (escribió él), así
+ * que no se bloquea: se AVISA en la Bandeja y queda la decisión en manos de la
+ * persona. Tampoco bloquea el consentimiento: es de marketing, no de servicio.
+ *
+ * Solo la supresión bloquea, y solo lo proactivo. La regla vive aquí, pura,
+ * para que no se reinterprete en cada punto de envío.
+ */
+export function bloqueaEnvioProactivo(estado: { suprimido: boolean }): boolean {
+  return estado.suprimido;
 }
 
 export const canalSchema = z.enum(CANALES).default(CANAL_DEFAULT);

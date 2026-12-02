@@ -43,3 +43,17 @@ Pruebas: `tests/unit/resolucion-org.test.ts` (estrategia) + `tests/unit/instance
 5. **Riesgo de transición vigente hasta B4 (H-05):** los espejos locales conviven con el dueño; la lectura es CRM con unión conservadora (el espejo SOLO acota — demostrado en el E2E S3); cortes solo por fase con paridad demostrada.
 6. **Superficie CRM para export/erasure de datos de contacto (compliance Ley 1581):** pendiente de construir antes de los borrados de espejos de B3/B4 (hoy esa vista sigue en los satélites, sobre el espejo local).
 7. **Higiene pendiente menor:** al regenerar dependencias en un entorno con pnpm, verificar que el lockfile sigue sin los importers de `services/flows`/`services/campaigns` (E-7 ya ejecutada).
+
+## 8. Aislamiento REAL de la base de datos (RLS efectiva) — ABIERTO (2026-12-01, D-043)
+
+**Estado verificado:** la BD del proyecto tiene **0 de 38** tablas org-scoped con RLS; el rol de la app es **SUPERUSER** y PostgreSQL **ignora la RLS** (incluso con `FORCE`); con el rol de runtime la RLS sí muerde pero la app **no fija `app.current_org`** → 0 filas. Hoy el aislamiento efectivo es **una sola valla**: `scoped()` + AsyncLocalStorage. `pnpm doctor` (sección «Aislamiento de BD (RLS)») reporta el estado exacto de cualquier despliegue.
+
+**Orden obligatorio para cerrarlo** (saltear un paso deja la app ciega, no es un parche aceptable):
+
+1. **Contexto por transacción (código).** Fijar `app.current_org` en cada operación sobre el pool: helper `conTenant(orgId, fn)` que abre `sql.begin`, ejecuta `select set_config('app.current_org', $1, true)` y entrega una instancia de drizzle ligada a esa transacción. Migrar los accesos de cada dominio a ese helper y **prohibir `getDb()` directo en el camino de dominio** con un vigía que escanee `src/` (el patrón ya usado para `lead.stage_id` y el cliente de Meta). Sin este paso, ni el rol runtime ni la RLS son activables.
+2. **Rol runtime en el despliegue.** Definir `DATABASE_URL_RUNTIME` → `whatspower_runtime` (005) y comprobar `dbRoleInUse()`.
+3. **Aplicar `infra/sql/003_rls_policies.sql`** (idempotente, descubre tablas) y verificar con `pnpm doctor` → debe quedar `✓` con el sondeo «0 filas sin contexto / N con contexto» y **nunca** en aviso «INERTE».
+
+**Criterios de aceptación:** doctor `✓` en ese estado · batería T1-T15 26/26 con la app real (no solo con el arnés) · suite completa en verde sin `set_config` manual en las pruebas · ningún `getDb()` directo en dominios · rollback documentado (volver a `DATABASE_URL` dueño y quitar `003` no es trivial: la política no se borra sola).
+
+**Mientras tanto:** `DATABASE_URL_RUNTIME` debe seguir **SIN definir** (dejarlo la rompe). No aplicar `003` «para probar» en una base con datos: no mejora el aislamiento con el rol actual y complica la vuelta atrás.

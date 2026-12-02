@@ -18,6 +18,7 @@ import {
   describeDbError,
   evaluateComposeEnv,
   evaluateEnv,
+  evaluarAislamiento,
   formatResult,
   requiredEnvKeys,
   summarize,
@@ -313,5 +314,85 @@ describe("formatResult y summarize", () => {
     const fail: CheckResult = { status: "fail", label: "d" };
     expect(summarize([ok, warn, skip]).exitCode).toBe(0);
     expect(summarize([ok, warn, skip, fail])).toMatchObject({ ok: 1, warn: 1, skip: 1, fail: 1, exitCode: 1 });
+  });
+});
+
+/**
+ * D-043 — La segunda valla (RLS) puede estar aplicada y no proteger nada.
+ * Lo que se congela aquí es la LECTURA de los hechos: cada estado del
+ * despliegue produce exactamente un veredicto y, cuando es ✗, dice qué hacer.
+ */
+describe("evaluarAislamiento (segunda valla RLS)", () => {
+  const base = {
+    rol: "whatspower",
+    superusuario: false,
+    bypassRls: false,
+    tablasOrgScoped: 38,
+    conRls: 38,
+    conPolitica: 38,
+    tablaSonda: "conversation" as string | null,
+    filasSinContexto: 0 as number | null,
+    filasConContexto: 12 as number | null,
+  };
+
+  it("sin tablas de dominio no hay nada que aislar", () => {
+    const r = evaluarAislamiento({ ...base, tablasOrgScoped: 0, conRls: 0, conPolitica: 0 });
+    expect(r.status).toBe("skip");
+  });
+
+  it("RLS sin aplicar es el estado soportado: lo dice sin alarmar", () => {
+    const r = evaluarAislamiento({ ...base, conRls: 0, conPolitica: 0 });
+    expect(r.status).toBe("ok");
+    expect(r.detail).toContain("0/38");
+  });
+
+  it("RLS parcial es ✗: las tablas sin política devuelven siempre 0 filas", () => {
+    const r = evaluarAislamiento({ ...base, conRls: 30, conPolitica: 30 });
+    expect(r.status).toBe("fail");
+    expect(r.detail).toContain("RLS PARCIAL");
+    expect(r.fix).toContain("003_rls_policies.sql");
+  });
+
+  it("RLS activada sin la política tenant_isolation es ✗", () => {
+    const r = evaluarAislamiento({ ...base, conPolitica: 36 });
+    expect(r.status).toBe("fail");
+    expect(r.detail).toContain("sin la política tenant_isolation");
+  });
+
+  it("superusuario: RLS aplicada pero INERTE — aviso, no ✗ (es el modo soportado hoy)", () => {
+    const r = evaluarAislamiento({ ...base, superusuario: true });
+    expect(r.status).toBe("warn");
+    expect(r.detail).toContain("SUPERUSER");
+    expect(r.detail).toContain("INERTE");
+  });
+
+  it("BYPASSRLS también deja la valla inerte", () => {
+    const r = evaluarAislamiento({ ...base, bypassRls: true });
+    expect(r.status).toBe("warn");
+    expect(r.detail).toContain("BYPASSRLS");
+  });
+
+  it("rol sujeto a RLS sin contexto y con datos: la app vería 0 filas (✗)", () => {
+    const r = evaluarAislamiento(base);
+    expect(r.status).toBe("fail");
+    expect(r.detail).toContain("NO fija app.current_org");
+    expect(r.fix).toContain("DATABASE_URL_RUNTIME");
+  });
+
+  it("rol sujeto a RLS que NO filtra es ✗ (política mal escrita)", () => {
+    const r = evaluarAislamiento({ ...base, filasSinContexto: 7, filasConContexto: 12 });
+    expect(r.status).toBe("fail");
+    expect(r.detail).toContain("NO filtra");
+  });
+
+  it("sin datos para sondear no se afirma nada: aviso", () => {
+    const r = evaluarAislamiento({ ...base, filasSinContexto: null, filasConContexto: null, tablaSonda: null });
+    expect(r.status).toBe("warn");
+    expect(r.detail).toContain("no se pudo confirmar");
+  });
+
+  it("tabla de sondeo vacía: no se puede confirmar el contexto", () => {
+    const r = evaluarAislamiento({ ...base, filasSinContexto: 0, filasConContexto: 0 });
+    expect(r.status).toBe("skip");
   });
 });

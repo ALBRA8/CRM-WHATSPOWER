@@ -223,8 +223,35 @@ en `ENTREGA_CIERRE_POSTF5.md`. Sin despliegue público.
 |---|---|---|
 | Suite unitaria apps/web | **157/157 archivos · 1903/1903** | 6 pruebas B2 nuevas (`superficie-b2`: eco de organización, lock por contacto, 422 con dos llaves) |
 | Arnés B1 re-ejecutado | **28/28 · exit=0** | tras ampliar el contrato (eco + contacto) — sin regresión |
-| Doctor | 0 ✗ | 10 ✓ · 1 aviso (orgs de prueba del arnés) |
+| Doctor | 0 ✗ | 10 ✓ · 1 aviso (orgs de prueba del arnés). **Observación abierta:** la cifra baja de 12 ✓ (B1) a 10 ✓ sin explicación registrada; el doctor no es gate de CI — ver D-042 |
 | Suite 2A (WHATSPOWER) | **320/320** + tsc limpio | +11 contrato del puerto (`crmport-contrato`) +5 wiring (`crmport-wiring`); default `albra` byte a byte el histórico (T-WIRE-01: 0 llamadas) |
 | Suite 2B (WHATSPOWER-ULTRA) | **252/252** + tsc limpio | +6 contrato +7 wiring; checks JIT al dueño; dueño caído → SKIPPED_*_UNAVAILABLE |
-| **E2E tri-servicio** | **24/24 · exit=0 · SENT=0** | `apps/web/scripts/e2e-triservicio.mjs`: CRM (next dev, ORG_RESOLUCION=llave) + 2A (:3003) + 2B (:3004) reales por HTTP; `dispatched_at` null en TODOS los ítems de 2B (verificado en BD); guard `DISPATCH_BLOCKED_BY_SAFETY_GUARD` como evidencia de la salvaguarda |
+| **E2E tri-servicio** | **24/24 · exit=0 · SENT=0** (versión del arnés en B2, sin S7; la versión actual —con S7— da **32/32**, ver la tabla de cierre al final) | `apps/web/scripts/e2e-triservicio.mjs`: CRM (next dev, ORG_RESOLUCION=llave) + 2A (:3003) + 2B (:3004) reales por HTTP; `dispatched_at` null en TODOS los ítems de 2B (verificado en BD); guard `DISPATCH_BLOCKED_BY_SAFETY_GUARD` como evidencia de la salvaguarda |
 | Vigías CRM | en verde | rutas 157 (sin rutas nuevas); dominios 15; grafo SIN aristas nuevas (el read-path del candado reusa la resolución de identidad del dominio conversations); OpenAPI bot 16 / v1 28; ACCIONES_AUDIT 10 |
+
+---
+
+## Verificación de integración B2 y CI en los 3 repos (2026-12-01)
+
+| Verificación | Resultado | Evidencia |
+|---|---|---|
+| CRM (`2543a46`) `pnpm -r typecheck` / `lint` / `test` / `build` | **exit `0`** | `apps/web`: `157 passed`, `1899 passed \| 4 skipped (1903)`; `contracts`: `49/49`; `tenant`: `15/15`; `agent-gateway`: `11 passed \| 8 skipped`; `next build` OK |
+| E2E tri-servicio (`e2e-triservicio.mjs`, S0–S7) | **32/32 · exit `0` · SENT=0** | CRM + 2A + 2B reales por HTTP (`ALLOW_REAL_DISPATCH=false`); **S7 (CRM caído)**: `SKIPPED_SUPPRESSION_UNAVAILABLE` en 2B y `suppression_unavailable` en 2A |
+| CRM scripts en BD nueva (`whatspower_b2_scripts_new`) | **exit `0`** | `bateria-multi-tenant.mjs` **26/26** · `verificar-rol-runtime.mjs` **27/27** (`PASSWORD_UNCHANGED=True` en `pg_authid`) · `verificar-restauracion.mjs` (`pg_dump`/`pg_restore`) **5/5** |
+| 2A (`5a5559a`) `tsc` + `check:pii` + `npm test` | **exit `0`** | `44 suites`, `378/378` |
+| 2B (`0c4aab3` / `79531e1` / `0c32690`) | **exit `0`** | `DP-14` aislada `20/20`, suite completa `3/3` (`438/438`), `tsc`, `lint`, `build`, `check:pii`, `scan-secrets`, `scan-secrets-history`, `audit-baseline` (`98/98`, `0` no autorizados) |
+| **CI GitHub Actions (PRs `#1`, `#2`, `#3` → `main`)** | **3/3 SUCCESS** | CRM run `46743929374` (`e185063`, `--frozen-lockfile` + `typecheck` + `lint` + `test` + `build`) · 2A run `46746714675` (`5a5559a`) · 2B run `46748042986` (`0c32690`) |
+
+---
+
+## Verificación del aislamiento de BD y su interlock (2026-12-01, D-043)
+
+| Verificación | Resultado | Evidencia |
+|---|---|---|
+| Estado de la BD del proyecto | **0/38 tablas org-scoped con RLS** · rol `whatspower` **SUPERUSER** · `app.current_org` = `null` | consultas a `pg_class`/`pg_roles` sobre PostgreSQL 16 local |
+| `pnpm doctor` (sección nueva «Aislamiento de BD (RLS)») | **✓ «RLS no aplicada (0/38): el aislamiento efectivo es scoped()»** | salida real del CLI compilado (`esbuild` + `node`) |
+| BD desechable con `infra/sql/003_rls_policies.sql` aplicado · rol dueño superusuario | **aviso «INERTE»** — «2 filas sin contexto · 2 con contexto» | la política existe y no filtra: PostgreSQL la ignora para SUPERUSER |
+| Misma BD · rol `NOSUPERUSER NOBYPASSRLS` | **✗** — «0 filas sin contexto · 2 con contexto: la app NO fija app.current_org» | fail-closed real: activarlo sin contexto deja la app ciega |
+| Pruebas unitarias del evaluador (todas las ramas) | **10 nuevas · `doctor.test.ts` 36/36** | `node node_modules/vitest/vitest.mjs run tests/unit/doctor.test.ts` |
+
+La BD desechable y el rol de prueba se eliminaron al terminar; ninguna base ni rol del proyecto se modificó.

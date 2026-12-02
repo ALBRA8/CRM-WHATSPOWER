@@ -1,7 +1,7 @@
 # PROJECT STATE — CRM WhatsPower
 
-**Estado unificado:** FASE 4 COMPLETADA (S4.1-S4.4) + F5 ENTREGADA + CIERRE OPERATIVO POST-F5 ENTREGADO (sin activación pública: pendiente de aprobación expresa del propietario) + **PARTE B APROBADA (D-039) · FASE B1 EJECUTADA (D-040) · FASE B2 / PARTE C EJECUTADA (D-041): el CrmPort conecta 2A/2B al dueño único con E2E tri-servicio 24/24 SENT=0; B3/B4 a la espera de orden expresa**.
-**Última actualización:** 2026-12-01 (Fase B2/Parte C ejecutada, decisión D-041).
+**Estado unificado:** FASE 4 COMPLETADA (S4.1-S4.4) + F5 ENTREGADA + CIERRE OPERATIVO POST-F5 ENTREGADO (sin activación pública: pendiente de aprobación expresa del propietario) + **PARTE B APROBADA (D-039) · FASE B1 EJECUTADA (D-040) · FASE B2 / PARTE C EJECUTADA (D-041): el CrmPort conecta 2A/2B al dueño único con E2E tri-servicio 32/32 SENT=0 (24/24 en la corrida de B2, con la versión del arnés sin S7); B3/B4 a la espera de orden expresa**.
+**Última actualización:** 2026-12-01 (Cierre de integración B2: 3 PRs `#1`/`#2`/`#3` en verde en GitHub Actions; `main` pendiente de fast-forward).
 **Fuente:** ejecución real en sandbox de construcción + documentos rectores de F0-F3.
 
 ## Estado por fase
@@ -35,6 +35,7 @@
 - **L1/L2 (licencias): ACTUALIZADO 2026-12-01 (H-08, D-039)** — WHATSPOWER y WHATSPOWER-ULTRA son MIT (F-003/L2 superados; portar código con atribución ya es decisión de negocio, no legal). Resta solo CRM-ALBRA sin licencia (congelado, D-008: especificación sí, código no).
 - **O1 (operación): RESUELTO EN F5** — backups automáticos programables + ciclo de restauración verificado (5/5) y persistencia/crash PASS; programación por cron/systemd documentada (D-026).
 - **A1 (SSE mono-instancia): RESUELTO EN F5** — backplane LISTEN/NOTIFY (`SSE_BACKPLANE=postgres`) probado contra PostgreSQL real 6/6; `off` por defecto conserva el comportamiento de una instancia (D-024).
+- **A2 (aislamiento de BD): ABIERTO (2026-12-01, D-043)** — RLS no aplicada (0/38 tablas org-scoped) y, con el rol actual (superusuario), **inerte**; con el rol runtime la app vería 0 filas porque no fija `app.current_org`. La valla efectiva hoy es `scoped()`. `pnpm doctor` → «Aislamiento de BD (RLS)» reporta el estado de cada despliegue; el orden para cerrarlo está en `PENDIENTES.md` §8.
 
 ## Próximo paso
 
@@ -42,10 +43,15 @@
 
 **Pendiente antes de activar para clientes** (requiere autorización expresa del propietario): aprobación del informe de cierre; corrida E2E continua completa (302) en el host de despliegue ≥8 GB; checklist del puente (D-028) ejecutado en el despliegue real con secretos gestionados en el entorno; decisión de activación comercial.
 
-**PARTE B (2026-12-01):** ADR-001 APROBADO por el propietario con las enmiendas de la revisión A-012 §10 (D-039). El plan §5 del ADR queda aprobado pero NINGUNA fase se ha ejecutado: la Fase B1 (consentimiento/supresión/locks en el CRM) espera orden expresa; B2/Parte C (`CrmPort`) conserva su aprobación separada. Higiene E-7/H-06 ejecutada (lockfile sin importers obsoletos); premisa legal H-08 registrada en `MATRIZ_LICENCIAS.md`.
+**PARTE B (2026-12-01):** ADR-001 APROBADO por el propietario con las enmiendas de la revisión A-012 §10 (D-039). Estado de ejecución del plan §5: **B1 EJECUTADA (D-040)** y **B2/Parte C EJECUTADA (D-041)**; **B3 y B4 NO ejecutadas** — requieren orden expresa del propietario. Higiene E-7/H-06 ejecutada (lockfile sin importers obsoletos); premisa legal H-08 registrada en `MATRIZ_LICENCIAS.md`. Todo lo hecho después de D-041 (corrección de la caché del puerto, S7 del E2E, correcciones de tipos y CI, auditorías A-013/A-014) queda registrado en **D-042**.
 
 ## Despliegue por cliente (`ALLOW_SIGNUP=false` y alcance de `resolveInstanceOrg`)
 
 - **Regla operativa:** en instalaciones por cliente, `ALLOW_SIGNUP` **debe mantenerse en `false`** (el primer registro crea la organización `principal` y cierra el alta pública).
 - **Qué ocurre con más de una organización no-demo:** aunque la sesión web aisla por `organizationId`, `resolveInstanceOrg()` (`apps/web/src/server/agents/bot/auth.ts`, determinista por `ORDER BY created_at, id`) fija **API v1 (`/api/v1/*`), `/api/bot/*` y OAuth del MCP** exclusivamente a la organización principal (más antigua). Si existe más de una organización no-demo en la BD, se registra un aviso claro en consola y `pnpm doctor` lo reporta (`checkOrganizacionesInstancia`), rechazando con `401` las llaves API de otras organizaciones para no mezclar datos en silencio.
 - **Trabajo futuro:** ver [`PENDIENTES.md`](PENDIENTES.md). La multi-organización por llave/sesión para ChatX quedó RESUELTA (D-035): `ORG_RESOLUCION=instancia|llave|sesion` en `apps/web/src/server/organizations/resolucion-org.ts`, con el modo `instancia` congelado por pruebas de regresión.
+
+## Regla de entrega por fase (CI y reportes)
+
+- Todo reporte de fase debe incluir las salidas reales de `corepack pnpm -r typecheck`, `corepack pnpm -r lint` y `corepack pnpm -r build` (además de las pruebas).
+- El workflow de CI (`.github/workflows/ci.yml`) ejecuta `typecheck`, `lint`, `test` y `build` en cada `pull_request` y bloquea el PR si cualquiera falla.
