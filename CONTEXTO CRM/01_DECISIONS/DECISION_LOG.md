@@ -307,15 +307,6 @@ se revierten sin nueva entrada que documente motivo e impacto.
 - **Evidencia:** `consentimiento.test.ts` **16/16** (4 nuevas de la regla), `fronteras-dominios` **9/9**, `cuenta-de-mensajes` y `pausa-manual` en verde; `tsc` y `eslint` en 0. Las dos puertas que mandan plantillas (`/api/conversations/[id]/messages/template` y `/api/contacts/[id]/start-conversation`) llaman a `sendTemplate`, así que la regla tiene **una sola puerta**.
 - **Aviso visible: EJECUTADO en D-047** (2026-12-02) — el hilo de la Bandeja trae `contacto.suprimido` y el composer pinta el aviso. El bloqueo proactivo ya estaba completo.
 
-## D-047 — El aviso de supresión en la Bandeja (cierra el pendiente de D-044)
-- **Estado:** VERIFIED (vigente). Cierra el único punto que D-044 había dejado declarado sin ejecutar.
-- **Decisión:** el `GET /api/conversations/[id]/messages` devuelve, junto al hilo, `contacto: { suprimido }` calculado con `consultarEstado` — el CRM sigue siendo el dueño único de la baja (ADR-001 §1). El composer pinta un aviso con los tokens de advertencia cuando es `true`: «Este contacto pidió no ser contactado. Puedes responder a su mensaje, pero no enviarle plantillas, campañas ni mensajes que él no haya pedido».
-- **No bloquea, a propósito:** la respuesta la provocó el contacto, y callarse a quien te escribe no protege a nadie. El bloqueo de lo **proactivo** ya vive en `sendTemplate` (409 `suppressed`); este aviso es la otra mitad de la regla: la persona **decide informada**.
-- **Fail-open SOLO en el aviso:** si la consulta de supresión falla, el hilo se pinta sin aviso y se registra un `warn`. Una bandeja que no carga por un aviso sería peor que un aviso ausente; el envío proactivo sigue fail-closed (503 `suppression_unavailable`).
-- **Frontera consciente:** `conversations->crm` pasa de 1 a 2 archivos importadores (`conversations/http/conversation-messages.ts`), registrada en el grafo congelado de `fronteras-dominios.test.ts`. El vigía la detectó y obligó a justificarla.
-- **Evidencia:** `tsc` 0 · `eslint` 0 · `fronteras-dominios` 9/9 · `superficie-b1` 7/7 · `consentimiento` 16/16 (32 pruebas en total). Verificación real contra la app: hilo con `suprimido:true` tras sembrar una baja temporal y `false` al quitarla (la fila de prueba se borró).
-- **Límite:** es informativo y no impide responder; quién puede escribirle a un contacto suprimido sigue siendo una decisión humana, tal como se aprobó en D-044.
-
 ## D-045 — QR endurecido y arranque/detención del ecosistema verificables
 - **Estado:** VERIFIED (vigente). Nace de un fallo real en uso (2026-12-02): el botón «Conectar por QR» decía «No se pudo conectar con el puente QR» sin explicar que el puente es un proceso aparte; `DETENER_ECOSISTEMA.bat` no apagaba nada; y `INICIAR_ECOSISTEMA.bat` declaraba error en un equipo donde el CRM tarda 220 s en compilar.
 - **Decisión 1 — el error dice QUÉ no responde y cómo arrancarlo.** El cliente del puente (`qr/bridge.ts`) incluye `host:puerto` en el mensaje y distingue «no respondió a tiempo» (proceso colgado o máquina sin recursos) de «no está corriendo» (con el comando para levantarlo). Una URL con `usuario:clave` embebidos se rechaza (fail-closed): acabaría en logs.
@@ -339,3 +330,12 @@ se revierten sin nueva entrada que documente motivo e impacto.
 
 - **Límite honesto:** lo que queda (~1 s por página) es la máquina, no el código: `select 1` contra PostgreSQL tarda 7,5 ms en caliente y el resto es SSR en un portátil de 7,5 GB al 70%. La compilación de producción tarda ~17 min en este equipo y se lanza sola solo cuando el código cambia.
 - **Evidencia:** ciclo `--stop` + `--start` real en producción: 4 servicios saludables, CRM en 10 s; sesión QR **sobrevive al reinicio** (puente `state=connected`, `573163301286`, reanudada desde `session.enc`); `git status` limpio.
+
+## D-047 — El aviso de supresión en la Bandeja (cierra el pendiente de D-044)
+- **Estado:** VERIFIED (vigente). Cierra el único punto que D-044 había dejado declarado sin ejecutar.
+- **Decisión:** el `GET /api/conversations/[id]/messages` devuelve, junto al hilo, `contacto: { suprimido }` calculado con `consultarEstado` — el CRM sigue siendo el dueño único de la baja (ADR-001 §1). El composer pinta un aviso con los tokens de advertencia cuando es `true`: «Este contacto pidió no ser contactado. Puedes responder a su mensaje, pero no enviarle plantillas, campañas ni mensajes que él no haya pedido».
+- **No bloquea, a propósito:** la respuesta la provocó el contacto, y callarse a quien te escribe no protege a nadie. El bloqueo de lo **proactivo** ya vive en `sendTemplate` (409 `suppressed`); este aviso es la otra mitad de la regla: la persona **decide informada**.
+- **Fail-open SOLO en el aviso:** si la consulta de supresión falla, el hilo se pinta sin aviso y se registra un `warn`. Una bandeja que no carga por un aviso sería peor que un aviso ausente; el envío proactivo sigue fail-closed (503 `suppression_unavailable`).
+- **Frontera consciente:** `conversations->crm` pasa de 1 a 2 archivos importadores (`conversations/http/conversation-messages.ts`), registrada en el grafo congelado de `fronteras-dominios.test.ts`. El vigía la detectó y obligó a justificarla.
+- **Evidencia:** `tsc` 0 · `eslint` 0 · `fronteras-dominios` 9/9 · `superficie-b1` 7/7 · `consentimiento` 16/16 (32 pruebas en total). Verificación real contra la app: hilo con `suprimido:true` tras sembrar una baja temporal y `false` al quitarla (la fila de prueba se borró).
+- **Límite:** es informativo y no impide responder; quién puede escribirle a un contacto suprimido sigue siendo una decisión humana, tal como se aprobó en D-044.
