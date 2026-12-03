@@ -1,5 +1,5 @@
 /**
- * Arranque unificado del ecosistema WhatsPower (CRM :3000 + 2A :3003 + 2B :3004 + worker 2B).
+ * Arranque unificado del ecosistema WhatsPower (CRM :3000 + 2A :3003 + 2B :3004 + worker 2B + agent-runtime :3005).
  * Uso:
  *   node scripts/arrancar-ecosistema.mjs               # arranca todo y abre http://127.0.0.1:3000
  *   node scripts/arrancar-ecosistema.mjs --no-browser  # arranca todo sin abrir navegador
@@ -18,6 +18,7 @@ const DIR_CRM_WEB = path.join(RAIZ, 'apps', 'web')
 const DIR_2A = process.env.WHATSPOWER_2A_DIR ?? path.join(PADRE, 'WHATSPOWER')
 const DIR_2B = process.env.WHATSPOWER_2B_DIR ?? path.join(PADRE, 'WHATSPOWER-ULTRA')
 const DIR_QR = path.join(RAIZ, 'services', 'qr-bridge')
+const DIR_AGENT_RUNTIME = path.join(RAIZ, 'services', 'agent-runtime')
 const DIR_LOGS = path.join(RAIZ, '.logs-ecosistema')
 const ARCHIVO_PIDS = path.join(DIR_LOGS, 'pids.json')
 
@@ -34,6 +35,7 @@ const PUERTO_CRM = Number(process.env.PORT ?? 3000)
 const PUERTO_QR = Number(process.env.QR_BRIDGE_PORT ?? 3002)
 const PUERTO_2A = Number(process.env.PORT_2A ?? 3003)
 const PUERTO_2B = Number(process.env.PORT_2B ?? 3004)
+const PUERTO_AGENT_RUNTIME = Number(process.env.AGENT_RUNTIME_PORT ?? 3005)
 
 function leerEnv(rutaEnv) {
   if (!fs.existsSync(rutaEnv)) return {}
@@ -63,14 +65,23 @@ function leerEnv(rutaEnv) {
  */
 function pidsEscuchando(puertos) {
   const encontrados = new Set()
-  if (!ES_WINDOWS) return [...encontrados]
   try {
-    const salida = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8' })
-    for (const linea of salida.split(/\r?\n/)) {
-      if (!/LISTENING/i.test(linea)) continue
-      if (!puertos.some((p) => new RegExp(`[:.]${p}\\s`).test(linea))) continue
-      const m = linea.match(/\s(\d+)\s*$/)
-      if (m) encontrados.add(Number(m[1]))
+    if (ES_WINDOWS) {
+      const salida = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8' })
+      for (const linea of salida.split(/\r?\n/)) {
+        if (!/LISTENING/i.test(linea)) continue
+        if (!puertos.some((p) => new RegExp(`[:.]${p}\\s`).test(linea))) continue
+        const m = linea.match(/\s(\d+)\s*$/)
+        if (m) encontrados.add(Number(m[1]))
+      }
+    } else {
+      // POSIX: `ss -ltnp` es la verdad de quién escucha en cada puerto.
+      const salida = execFileSync('ss', ['-ltnp'], { encoding: 'utf8' })
+      for (const linea of salida.split(/\r?\n/)) {
+        if (!puertos.some((p) => new RegExp(`[:.]${p}\\s`).test(linea))) continue
+        const pids = [...linea.matchAll(/pid=(\d+)/g)].map((m) => Number(m[1]))
+        for (const pid of pids) encontrados.add(pid)
+      }
     }
   } catch {}
   return [...encontrados]
@@ -82,6 +93,7 @@ function matarPid(pid) {
     if (ES_WINDOWS) {
       execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
     } else {
+      // detached: el hijo es líder de su grupo de procesos -> señal al grupo.
       process.kill(-pid, 'SIGTERM')
     }
   } catch {
@@ -89,7 +101,13 @@ function matarPid(pid) {
   }
 }
 
-const PUERTOS_ECOSISTEMA = () => [PUERTO_CRM, PUERTO_2A, PUERTO_2B, PUERTO_QR]
+/** Escalada a SIGKILL para quien ignore SIGTERM (servidores con drenaje largo). */
+function matarPidDuro(pid) {
+  if (!pid || typeof pid !== 'number') return
+  try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch {} }
+}
+
+const PUERTOS_ECOSISTEMA = () => [PUERTO_CRM, PUERTO_2A, PUERTO_2B, PUERTO_QR, PUERTO_AGENT_RUNTIME]
 
 /**
  * Detiene TODO: lo registrado y lo que esté escuchando en los puertos.
@@ -130,11 +148,15 @@ async function detenerTodo() {
       return true
     }
     for (const pid of vivos) matarPid(pid)
+    // Quien ignore SIGTERM 4 s (drenaje largo o cuelgue) recibe SIGKILL.
+    if (Date.now() - inicio > 4_000) {
+      for (const pid of vivos) matarPidDuro(pid)
+    }
     await new Promise((r) => setTimeout(r, 300))
   }
   const restantes = pidsEscuchando(puertos)
-  console.error(`[ERROR] Siguen escuchando los puertos: ${restantes.join(', ')}`)
-  console.error('[ERROR] Fuerza el cierre con: taskkill /PID <pid> /T /F')
+  console.error(`[ERROR] Siguen vivos los PIDs: ${restantes.join(', ')} (puertos: ${puertos.join(', ')})`)
+  console.error('[ERROR] Fuerza el cierre con: taskkill /PID <pid> /T /F (Windows) o kill -9 <pid> (POSIX)')
   return false
 }
 
@@ -189,6 +211,35 @@ function abrirNavegador(url) {
 }
 
 /**
+ * Secretos compartidos del cerebro (AGENT_API_KEY y ALBRA_CRM_HMAC_SECRET).
+ * Si están en apps/web/.env se reusan; si no, se generan UNA vez y quedan
+ * persistidos en .logs-ecosistema/ (mismo par para el CRM y el runtime, para
+ * que el gateway firme y el puente verifique).
+ */
+function secretosDelCerebro(envCrm) {
+  fs.mkdirSync(DIR_LOGS, { recursive: true })
+  const archivo = path.join(DIR_LOGS, 'agent-runtime.secrets.json')
+  const deEnv = {
+    AGENT_API_KEY: envCrm.AGENT_API_KEY ?? process.env.AGENT_API_KEY ?? '',
+    ALBRA_CRM_HMAC_SECRET: envCrm.ALBRA_CRM_HMAC_SECRET ?? process.env.ALBRA_CRM_HMAC_SECRET ?? '',
+  }
+  if (deEnv.AGENT_API_KEY && deEnv.ALBRA_CRM_HMAC_SECRET) return deEnv
+  let persistido = {}
+  try {
+    if (fs.existsSync(archivo)) persistido = JSON.parse(fs.readFileSync(archivo, 'utf8'))
+  } catch {}
+  const secretos = {
+    AGENT_API_KEY: deEnv.AGENT_API_KEY || persistido.AGENT_API_KEY || `ak_eco_${crypto.randomBytes(24).toString('hex')}`,
+    ALBRA_CRM_HMAC_SECRET: deEnv.ALBRA_CRM_HMAC_SECRET || persistido.ALBRA_CRM_HMAC_SECRET || `hs_eco_${crypto.randomBytes(32).toString('hex')}`,
+  }
+  fs.writeFileSync(archivo, JSON.stringify(secretos, null, 2), { mode: 0o600 })
+  if (!deEnv.AGENT_API_KEY || !deEnv.ALBRA_CRM_HMAC_SECRET) {
+    console.log('[ecosistema] Secretos del cerebro generados y persistidos en .logs-ecosistema/agent-runtime.secrets.json')
+  }
+  return secretos
+}
+
+/**
  * ¿El build compilado quedó viejo respecto al código? Mirar `BUILD_ID` y las
  * fechas de `src/` evita dos males: arrancar producción con código que no es
  * el que está en disco (bug fantasma) o recompilar 15 minutos cada vez.
@@ -226,10 +277,10 @@ async function main() {
   }
 
   console.log('============================================================')
-  console.log('  WHATSPOWER — ARRANQUE UNIFICADO (CRM + 2A + 2B)')
+  console.log('  WHATSPOWER — ARRANQUE UNIFICADO (CRM + 2A + 2B + CEREBRO :3005)')
   console.log('============================================================')
 
-  for (const [nombre, ruta] of [['CRM (apps/web)', DIR_CRM_WEB], ['WHATSPOWER (2A)', DIR_2A], ['WHATSPOWER-ULTRA (2B)', DIR_2B]]) {
+  for (const [nombre, ruta] of [['CRM (apps/web)', DIR_CRM_WEB], ['WHATSPOWER (2A)', DIR_2A], ['WHATSPOWER-ULTRA (2B)', DIR_2B], ['agent-runtime', DIR_AGENT_RUNTIME]]) {
     if (!fs.existsSync(ruta)) {
       console.error(`[ERROR] Falta la carpeta de ${nombre}: ${ruta}`)
       process.exit(1)
@@ -250,6 +301,9 @@ async function main() {
   const env2A = leerEnv(path.join(DIR_2A, '.env'))
   const env2B = leerEnv(path.join(DIR_2B, '.env'))
   const botKeyPrincipal = envCrm.BOT_API_KEY ? `principal:${envCrm.BOT_API_KEY}` : ''
+
+  // Secretos compartidos CRM ↔ agent-runtime (AGENT_API_KEY + HMAC).
+  const secretosCerebro = secretosDelCerebro(envCrm)
 
   if (envCrm.DATABASE_URL) {
     try {
@@ -307,6 +361,11 @@ async function main() {
         NEXT_TELEMETRY_DISABLED: '1',
         APP_BASE_URL: envCrm.APP_BASE_URL ?? `http://127.0.0.1:${PUERTO_CRM}`,
         ALLOW_REAL_DISPATCH: envCrm.ALLOW_REAL_DISPATCH ?? 'false',
+        // El único cerebro (D-003): el CRM despacha al agent-runtime :3005.
+        BRAIN_DISPATCH_URL: envCrm.BRAIN_DISPATCH_URL ?? `http://127.0.0.1:${PUERTO_AGENT_RUNTIME}/crm/dispatch`,
+        BRAIN_HEALTH_URL: envCrm.BRAIN_HEALTH_URL ?? `http://127.0.0.1:${PUERTO_AGENT_RUNTIME}/api/v1/health`,
+        AGENT_API_KEY: secretosCerebro.AGENT_API_KEY,
+        ALBRA_CRM_HMAC_SECRET: secretosCerebro.ALBRA_CRM_HMAC_SECRET,
       }
     ))
   }
@@ -384,6 +443,35 @@ async function main() {
     }
   }
 
+  // ---- agent-runtime :3005 (el único cerebro, D-003) ----------------------
+  const arYaArriba = await puertoAbierto('127.0.0.1', PUERTO_AGENT_RUNTIME)
+  if (arYaArriba) {
+    console.log(`[OK] agent-runtime ya estaba escuchando en http://127.0.0.1:${PUERTO_AGENT_RUNTIME}`)
+  } else {
+    console.log(`[ecosistema] Iniciando agent-runtime (${ES_DEV ? 'development' : 'production'}) en http://127.0.0.1:${PUERTO_AGENT_RUNTIME}...`)
+    pids.push(lanzarSegundoPlano(
+      'agent-runtime',
+      process.execPath,
+      ['--experimental-strip-types', 'src/albra_specialization/crm/serve.ts'],
+      DIR_AGENT_RUNTIME,
+      {
+        AGENT_RUNTIME_PORT: String(PUERTO_AGENT_RUNTIME),
+        AGENT_RUNTIME_HOST: '127.0.0.1',
+        APP_ENV: ES_DEV ? '' : 'production',
+        ALBRA_ENVIRONMENT: ES_DEV ? 'development' : 'production',
+        // Token dev de la semilla: SOLO development sin AGENT_API_KEY; aquí
+        // siempre hay AGENT_API_KEY (el fallback dev queda inerte).
+        ALBRA_DEV_TOKEN: `dev_ar_${crypto.randomBytes(16).toString('hex')}`,
+        AGENT_API_KEY: secretosCerebro.AGENT_API_KEY,
+        ALBRA_CRM_HMAC_SECRET: secretosCerebro.ALBRA_CRM_HMAC_SECRET,
+        ALBRA_CRM_BOT_API_URL: `http://127.0.0.1:${PUERTO_CRM}`,
+        ALBRA_CRM_BOT_API_KEY: envCrm.BOT_API_KEY ?? '',
+        ALBRA_LOG_LEVEL: 'info',
+        ALBRA_MEMORY_DB: path.join(DIR_LOGS, 'agent-runtime-memory.sqlite3'),
+      }
+    ))
+  }
+
   if (pids.length > 0) {
     fs.writeFileSync(ARCHIVO_PIDS, JSON.stringify(pids, null, 2))
   }
@@ -396,6 +484,7 @@ async function main() {
     ['CRM', `http://127.0.0.1:${PUERTO_CRM}/api/health`, PUERTO_CRM, 300_000],
     ['WHATSPOWER (2A)', `http://127.0.0.1:${PUERTO_2A}/api/health`, PUERTO_2A, 60_000],
     ['WHATSPOWER-ULTRA (2B)', `http://127.0.0.1:${PUERTO_2B}/api/health`, PUERTO_2B, 60_000],
+    ['agent-runtime', `http://127.0.0.1:${PUERTO_AGENT_RUNTIME}/api/v1/health`, PUERTO_AGENT_RUNTIME, 60_000],
   ]
   if (qrActivo) esperas.push(['Puente QR', `http://127.0.0.1:${PUERTO_QR}/v1/health`, PUERTO_QR, 30_000])
 
@@ -416,6 +505,7 @@ async function main() {
     ['CRM', PUERTO_CRM],
     ['WHATSPOWER (2A)', PUERTO_2A],
     ['WHATSPOWER-ULTRA (2B)', PUERTO_2B],
+    ['agent-runtime', PUERTO_AGENT_RUNTIME],
   ]) {
     if (!(await puertoAbierto('127.0.0.1', puerto))) sinEscuchar.push(`${nombre} (:${puerto})`)
   }
@@ -429,6 +519,7 @@ async function main() {
   }
 
   console.log(`[ecosistema] Logs en: ${DIR_LOGS}`)
+  console.log(`[ecosistema] El CRM despacha al cerebro (agent-runtime) en: BRAIN_DISPATCH_URL=http://127.0.0.1:${PUERTO_AGENT_RUNTIME}/crm/dispatch`)
   console.log('[ecosistema] Para detener todo: DETENER_ECOSISTEMA.bat (o pnpm ecosistema:stop)')
 
   if (!SIN_NAVEGADOR) {
