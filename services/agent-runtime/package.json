@@ -1,0 +1,25 @@
+{
+  "name": "@whatspower/agent-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Runtime del agente (gemelo Node de AGENTE-GENERAL, MIT, e707092): semilla universal albra_seed + especialización CRM. El CRM (apps/web) es el único chaleco: UI, auth, canales/QR, PostgreSQL+RLS y llaves de IA. El runtime jamás toca PostgreSQL ni llaves locales: piensa por la API bot del CRM.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "dev": "node --experimental-strip-types src/albra_specialization/crm/serve.ts"
+  },
+  "dependencies": {
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}
