@@ -315,3 +315,18 @@ se revierten sin nueva entrada que documente motivo e impacto.
 - **Decisión 4 — el veredicto de RLS no da falsos ✗.** Con un rol que ignora la RLS (superusuario/BYPASSRLS) una cobertura parcial es **aviso**, no ✗: la valla es inerte en cualquier caso. El ✗ queda para el rol que sí está sujeto a ella (D-043).
 - **Evidencia:** `pnpm doctor` real → **14 ✓ · 0 ✗ · 2 avisos**, con «Puente QR — alcanzable en 127.0.0.1:3002 · secreto de 48 caracteres» y «Aislamiento — RLS aplicada en 1/45, INERTE (superusuario)»; `doctor.test.ts` **45/45** (8 de QR + 1 del orden de RLS); ciclo real de ecosistema: `--stop` mató 4 procesos y dejó los 4 puertos libres (`exit 0`), `--start` levantó CRM/2A/2B/puente y escribió `pids.json` con 5 entradas.
 - **Límites:** no cambia el protocolo del puente ni lo hace oficial: sigue siendo transporte WhatsApp Web (Baileys), **fuera de la distribución** y con el riesgo de la §«Qué es y qué no es» de `services/qr-bridge/README.md`. No toca 2A/2B ni `main`.
+
+## D-046 — El CRM arranca en PRODUCCIÓN por defecto (rendimiento medido)
+- **Estado:** VERIFIED (vigente). Motivo: en uso real (2026-12-02) el sistema «se sentía lento». Medido: `next dev` ocupaba **1,3 GB**, tardaba **219 s** en estar listo y compilaba **cada pantalla** al abrirla (20-40 s la primera visita); con 7,5 GB de RAM y el navegador abierto la máquina quedaba al **96%** y nada respondía.
+- **Decisión:** el lanzador (`scripts/arrancar-ecosistema.mjs`) arranca el CRM con **`next start`** (build compilado) por defecto. Compila **solo** si falta `.next/BUILD_ID` o si hay fuentes más nuevas que el build (`src/`, `package.json`, `next.config.ts`), para no arrancar producción con código viejo ni recompilar cada vez. `--build` fuerza recompilar; `--dev` conserva el modo desarrollo para editar código; el hijo recibe `NODE_ENV` y `NEXT_TELEMETRY_DISABLED`.
+- **Medido en la misma máquina, mismo día:**
+
+  | | dev | producción |
+  |---|---:|---:|
+  | RAM del proceso CRM | 1,3 GB | **209 MB** |
+  | Tiempo hasta «listo» | 219 s | **10 s** |
+  | RAM libre del sistema | 0,3 GB (96% usado) | **2,2 GB (70%)** |
+  | Primera visita a una pantalla | 20-40 s | **0,8-1,7 s** |
+
+- **Límite honesto:** lo que queda (~1 s por página) es la máquina, no el código: `select 1` contra PostgreSQL tarda 7,5 ms en caliente y el resto es SSR en un portátil de 7,5 GB al 70%. La compilación de producción tarda ~17 min en este equipo y se lanza sola solo cuando el código cambia.
+- **Evidencia:** ciclo `--stop` + `--start` real en producción: 4 servicios saludables, CRM en 10 s; sesión QR **sobrevive al reinicio** (puente `state=connected`, `573163301286`, reanudada desde `session.enc`); `git status` limpio.

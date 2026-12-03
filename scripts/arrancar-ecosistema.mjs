@@ -23,7 +23,11 @@ const ARCHIVO_PIDS = path.join(DIR_LOGS, 'pids.json')
 
 const args = new Set(process.argv.slice(2))
 const ES_STOP = args.has('--stop')
-const SIN_NAVEGADOR = args.has('--no-browser')
+const SIN_NAVEGADOR = args.has('--no-browser') || args.has('--sin-navegador')
+/** Modo desarrollo (recarga en caliente, MUCHO más lento y pesado). Por defecto: producción. */
+const ES_DEV = args.has('--dev') || args.has('--development')
+/** Fuerza recompilar aunque el build parezca al día. */
+const FORZAR_BUILD = args.has('--build')
 const ES_WINDOWS = process.platform === 'win32'
 
 const PUERTO_CRM = Number(process.env.PORT ?? 3000)
@@ -184,6 +188,37 @@ function abrirNavegador(url) {
   } catch {}
 }
 
+/**
+ * ¿El build compilado quedó viejo respecto al código? Mirar `BUILD_ID` y las
+ * fechas de `src/` evita dos males: arrancar producción con código que no es
+ * el que está en disco (bug fantasma) o recompilar 15 minutos cada vez.
+ */
+function buildDesactualizado() {
+  const idPath = path.join(DIR_CRM_WEB, '.next', 'BUILD_ID')
+  if (!fs.existsSync(idPath)) return true
+  const corte = fs.statSync(idPath).mtimeMs
+  const raices = ['src', 'package.json', 'next.config.ts'].map((p) => path.join(DIR_CRM_WEB, p))
+  for (const raiz of raices) {
+    if (!fs.existsSync(raiz)) continue
+    const st = fs.statSync(raiz)
+    if (st.isFile()) {
+      if (st.mtimeMs > corte) return true
+      continue
+    }
+    const pila = [raiz]
+    while (pila.length > 0) {
+      const dir = pila.pop()
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (e.name === 'node_modules' || e.name === '.next') continue
+        const p = path.join(dir, e.name)
+        if (e.isDirectory()) pila.push(p)
+        else if (fs.statSync(p).mtimeMs > corte) return true
+      }
+    }
+  }
+  return false
+}
+
 async function main() {
   if (ES_STOP) {
     const ok = await detenerTodo()
@@ -227,17 +262,38 @@ async function main() {
   }
 
   const pids = []
-  const hayBuildCrm = fs.existsSync(path.join(DIR_CRM_WEB, '.next', 'BUILD_ID'))
+  const nextBin = path.join(DIR_CRM_WEB, 'node_modules', 'next', 'dist', 'bin', 'next')
   const crmYaArriba = await puertoAbierto('127.0.0.1', PUERTO_CRM)
   if (crmYaArriba) {
     console.log(`[OK] CRM ya estaba escuchando en http://127.0.0.1:${PUERTO_CRM}`)
   } else {
-    const modoCrm = hayBuildCrm ? 'start (producción compilada)' : 'dev'
+    // Producción por defecto: arranca en segundos y pesa ~200 MB en vez de
+    // ~1,3 GB del modo dev, que además compila cada pantalla al abrirla.
+    if (!ES_DEV && (FORZAR_BUILD || buildDesactualizado())) {
+      console.log('[ecosistema] Compilando el CRM para producción (puede tardar varios minutos)...')
+      try {
+        execFileSync(process.execPath, [nextBin, 'build'], {
+          cwd: DIR_CRM_WEB,
+          stdio: 'inherit',
+          env: {
+            ...process.env,
+            ...envCrm,
+            NODE_ENV: 'production',
+            NEXT_TELEMETRY_DISABLED: '1',
+            NODE_OPTIONS: '--max-old-space-size=2560',
+          },
+        })
+        console.log('[OK] CRM compilado.')
+      } catch {
+        console.error('[ERROR] La compilación del CRM falló. Revisa la salida de arriba.')
+        process.exit(1)
+      }
+    }
+    const modoCrm = ES_DEV ? 'dev (lento: solo para editar código)' : 'start (producción compilada)'
     console.log(`[ecosistema] Iniciando CRM (${modoCrm}) en http://127.0.0.1:${PUERTO_CRM}...`)
-    const nextBin = path.join(DIR_CRM_WEB, 'node_modules', 'next', 'dist', 'bin', 'next')
-    const nextArgs = hayBuildCrm
-      ? [nextBin, 'start', '-H', '127.0.0.1', '-p', String(PUERTO_CRM)]
-      : [nextBin, 'dev', '-H', '127.0.0.1', '-p', String(PUERTO_CRM)]
+    const nextArgs = ES_DEV
+      ? [nextBin, 'dev', '-H', '127.0.0.1', '-p', String(PUERTO_CRM)]
+      : [nextBin, 'start', '-H', '127.0.0.1', '-p', String(PUERTO_CRM)]
     pids.push(lanzarSegundoPlano(
       'crm',
       process.execPath,
@@ -247,6 +303,8 @@ async function main() {
         ...envCrm,
         PORT: String(PUERTO_CRM),
         HOSTNAME: '127.0.0.1',
+        NODE_ENV: ES_DEV ? 'development' : 'production',
+        NEXT_TELEMETRY_DISABLED: '1',
         APP_BASE_URL: envCrm.APP_BASE_URL ?? `http://127.0.0.1:${PUERTO_CRM}`,
         ALLOW_REAL_DISPATCH: envCrm.ALLOW_REAL_DISPATCH ?? 'false',
       }
