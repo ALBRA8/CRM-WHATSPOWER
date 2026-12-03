@@ -255,3 +255,18 @@ en `ENTREGA_CIERRE_POSTF5.md`. Sin despliegue público.
 | Pruebas unitarias del evaluador (todas las ramas) | **10 nuevas · `doctor.test.ts` 36/36** | `node node_modules/vitest/vitest.mjs run tests/unit/doctor.test.ts` |
 
 La BD desechable y el rol de prueba se eliminaron al terminar; ninguna base ni rol del proyecto se modificó.
+
+---
+
+## Paquete agent-runtime (`@whatspower/agent-runtime`) — fusión AGENTE-GENERAL-NODEJS (2026-12-04)
+
+| Verificación | Resultado | Evidencia |
+|---|---|---|
+| Baseline del gemelo (`e707092`) antes de integrar | **703/703 · exit=0** | suite original en sandbox (node v24.22.3) |
+| `agent-runtime` tras la especialización CRM | **723/723 · 52 archivos · exit=0** | 703 del gemelo + 20 pruebas nuevas: paridad de contratos (7), auth con cliente real del gateway (6), turno hidratado (7) |
+| Paridad de contratos `crm/contracts.ts` ↔ `packages/contracts/src/dispatch.ts` | **7/7** | mismas claves de primer nivel; payload válido → parse idéntico (JSON igual) con defaults equivalentes; 9 payloads rotos rechazados por AMBOS zod (v3.25.76 vs v4.6.7 en el mismo proceso); campos extra ignorados; `DISPATCH_ACK` con `z.literal(true)` ambos; `contracts.ts` sin importar `@whatspower/contracts` (aislamiento zod) |
+| Autenticación `AGENT_API_KEY` (cliente REAL `services/agent-gateway/src/client.ts`) | **6/6** | production: dispatch firmado → ACK 200 + entrega por bot API; bearer equivocado → 401; sin autenticador → 503 fail-closed; sin bot API → 503; dev con clave (dev_token rechazado) y fallback dev_token sin clave; health público + approvals `[]` + EXECUTION_RESULT parseado por el contrato v1-api del CRM |
+| Turno hidratado completo | **7/7** | profile (Bearer + X-Org-Id) → context **por `conversationId`** (nunca identity; `conversation.test=true` incluido) → typing → `POST /api/bot/llm/chat/completions` con `model` del perfil y tools → tool-calls ejecutados (`PUT /api/bot/ficha`, `POST /api/bot/stage` validado contra `nextStages`, `handoff`) → `POST /api/bot/messages` con `dispatchId`+`dropIfSuperseded`; `409 dispatch_superado` no-op limpio; gates (human_active/aiPaused/evento) sin LLM ni entrega; `llm: null` aborta sin contexto/LLM/entrega; límite de 6 iteraciones → cierre sin herramientas (7 llamadas LLM) |
+| Workspace completo (Postgres real :5433, migraciones 38/38) | **exit=0** | `pnpm -r typecheck` 0 · `pnpm -r lint` 0 · `pnpm -r test`: contracts 49/49, **agent-runtime 723/723**, apps/web 157 archivos **1926/1926**, tenant 15/15, agent-gateway 11 passed \| 8 skipped · `pnpm -r build` 0 |
+| Arranque unificado (ecosistema completo) | **5/5 saludables · exit=0** | CRM :3000, QR :3002, 2A :3003, 2B :3004, **agent-runtime :3005** (`/api/v1/health` 200); boot real: `HMAC=configurado`, `bot API configurada`, `LLM crm_proxy`, `auth AGENT_API_KEY (dev+prod)`; dispatch firmado en vivo 200 ACK, firma adulterada 401, bearer malo 401; `--stop` libera los 5 puertos (verificación POSIX nueva) |
+| Vigías y fronteras | en verde | `test_contamination` 3/3 (albra_seed SIN marcadores de dominio); CRM sin cambios en `apps/web/src/server/*` ni en el grafo congelado (suite del CRM 1926/1926 lo confirma) |
