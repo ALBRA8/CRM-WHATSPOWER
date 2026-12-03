@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { atajoBandeja } from "@/lib/atajos";
 import { hayDialogoAbierto } from "@/components/atajos-globales";
@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  AlertTriangle,
   Clock3,
   FileText,
   Lock,
@@ -53,6 +54,7 @@ export function Composer({
   children,
   onNota,
   draft = null,
+  suprimido = false,
 }: {
   /**
    * 074 — Texto sugerido que se escribe en la caja (no se envía): la persona
@@ -73,6 +75,12 @@ export function Composer({
    * Devuelve el error a mostrar, o `null`.
    */
   onNota?: (texto: string) => Promise<string | null>;
+  /**
+   * D-047 — El contacto pidió «no contactar». Se AVISA aquí y no se bloquea:
+   * responder a quien te escribió sigue permitido; lo que no sale son
+   * plantillas ni campañas (eso ya falla cerrado en el servidor).
+   */
+  suprimido?: boolean;
 }) {
   // 051 — Lo que quedó escrito en esta conversación vuelve al regresar a ella.
   const [text, setText] = useState(() => leerBorrador("responder", conversation.id));
@@ -734,6 +742,23 @@ export function Composer({
           >
             <X className="h-4 w-4" strokeWidth={1.7} />
           </button>
+        </div>
+      )}
+
+      {suprimido && (
+        <div
+          data-supresion="aviso"
+          className="mb-2.5 flex items-start gap-2 rounded-md border border-warning-soft bg-warning-tint p-3 text-sm text-warning-text"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.7} />
+          <div>
+            <p className="font-medium">Este contacto pidió no ser contactado.</p>
+            <p className="opacity-80">
+              Puedes responder a su mensaje, pero no enviarle plantillas,
+              campañas ni mensajes que él no haya pedido. Si la baja ya no
+              aplica, quita la supresión en la ficha del contacto.
+            </p>
+          </div>
         </div>
       )}
 

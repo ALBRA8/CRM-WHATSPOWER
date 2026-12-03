@@ -11,6 +11,36 @@ import { resolverCitas } from "@/server/conversations/inbox/quotes";
 import { reaccionesDe } from "@/server/conversations/inbox/reacciones";
 import { SendError, sendStructured, sendText } from "@/server/conversations/inbox/send";
 import { pausarIaTrasEnvioDeLaBandeja } from "@/server/conversations/inbox/pausa-manual";
+import { consultarEstado } from "@/server/crm/consentimiento/servicio";
+
+/**
+ * D-044/D-047 — El aviso de la Bandeja.
+ *
+ * La supresión NO bloquea una respuesta: la conversación la provocó el
+ * contacto, y callarse a quien te escribió no protege a nadie. Lo que hace es
+ * AVISAR a la persona antes de que escriba, para que sepa que ese contacto
+ * pidió no ser contactado (y que por ahí no salen plantillas ni campañas).
+ *
+ * Fail-open a propósito y SOLO aquí: si la consulta falla, el hilo se pinta sin
+ * aviso. El bloqueo de lo proactivo ya falla cerrado en `sendTemplate`, y una
+ * bandeja que no carga por un aviso sería peor que un aviso ausente.
+ */
+async function estaSuprimido(
+  organizationId: string,
+  channel: string,
+  waIdentity: string
+): Promise<boolean> {
+  try {
+    const estado = await consultarEstado(organizationId, channel, waIdentity);
+    return estado.suprimido;
+  } catch (err) {
+    console.warn(
+      "[bandeja] no se pudo leer la supresión del contacto:",
+      err instanceof Error ? err.message : err
+    );
+    return false;
+  }
+}
 
 
 type Params = { params: Promise<{ id: string }> };
@@ -38,7 +68,14 @@ export const GET = conSesion(async (session, req: Request, ctx: Params) => {
     session.organizationId,
     messages.map((r) => r.message.id)
   );
+  // D-047: el aviso de «no contactar» viaja con el hilo, no en otra petición.
+  const suprimido = await estaSuprimido(
+    session.organizationId,
+    row.conversation.channel,
+    row.contact.waIdentity
+  );
   return Response.json({
+    contacto: { suprimido },
     messages: messages.map((r) =>
       serializeMessage(
         r.message,
