@@ -130,7 +130,14 @@ function arrancarLlmFalso() {
       try { cuerpo = JSON.parse(Buffer.concat(trozos).toString('utf8')) } catch {}
       const mensajes = Array.isArray(cuerpo.messages) ? cuerpo.messages : []
       const ultimaTarea = [...mensajes].reverse().find((m) => m.role === 'user')?.content ?? ''
-      const conResultados = mensajes.some((m) => m.role === 'tool')
+      // «Este turno ya ejecutó una herramienta» = hay un resultado `tool`
+      // DESPUÉS del último mensaje del cliente. Mirar solo si existe algún
+      // `tool` en el payload era un error: en un SEGUNDO turno de la misma
+      // conversación el historial ya trae el resultado del turno anterior, el
+      // falso respondía texto y la herramienta no se pedía nunca (por eso
+      // `mover_etapa` fallaba solo cuando reusaba la conversación).
+      const roles = mensajes.map((m) => m.role)
+      const conResultados = roles.lastIndexOf('tool') > roles.lastIndexOf('user')
       let mensaje
       if (ultimaTarea.includes('[SMOKE-1]')) {
         mensaje = conResultados
@@ -353,9 +360,19 @@ async function main() {
     if (!conv1) throw new Error('la conversación del escenario 1 no existe')
     const contactId = (await sql`SELECT contact_id FROM conversation WHERE id = ${conv1.conversation_id}`)[0]?.contact_id
     const stgAvanzar = idDe('stg')
-    await sql`INSERT INTO pipeline_stage (id, organization_id, name, position, kind) VALUES
-      (${idDe('stg')}, ${orgId}, 'SMOKE_INICIO', 900, 'open'),
-      (${stgAvanzar}, ${orgId}, 'SMOKE_AVANZAR', 901, 'open')`
+    // Idempotente: si una corrida anterior ya dejó las etapas de humo, se
+    // reutilizan en vez de duplicarlas (dos SMOKE_AVANZAR con la misma
+    // posición hacían ambiguo el `nextStages` que recibe el agente).
+    await sql`
+      INSERT INTO pipeline_stage (id, organization_id, name, position, kind)
+      SELECT ${idDe('stg')}, ${orgId}, 'SMOKE_INICIO', 900, 'open'
+       WHERE NOT EXISTS (SELECT 1 FROM pipeline_stage WHERE organization_id = ${orgId} AND name = 'SMOKE_INICIO')
+    `
+    await sql`
+      INSERT INTO pipeline_stage (id, organization_id, name, position, kind)
+      SELECT ${stgAvanzar}, ${orgId}, 'SMOKE_AVANZAR', 901, 'open'
+       WHERE NOT EXISTS (SELECT 1 FROM pipeline_stage WHERE organization_id = ${orgId} AND name = 'SMOKE_AVANZAR')
+    `
     llm.fijarEtapaMover('SMOKE_AVANZAR')
     await entrante(telefono1, '[SMOKE-2] ¿Qué sigue ahora?')
     const etapa = await esperar(async () => {
