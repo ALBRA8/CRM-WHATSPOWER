@@ -60,7 +60,8 @@ export type Pendiente = {
 function enlacesDe(s: ReadinessStep, origen: string): Enlace[] {
   if (s.key === "ai") return enlacesOpenRouter(origen);
   // El agente (cerebro) se conecta en el despliegue, no en una pantalla: la
-  // receta del par dice cómo (BRAIN_DISPATCH_URL + BOT_API_KEY).
+  // receta del par dice cómo (BRAIN_DISPATCH_URL + AGENT_API_KEY +
+  // ALBRA_CRM_HMAC_SECRET).
   if (s.key === "brain") return [{ titulo: "Cómo conectar tu agente (AGENTE-GENERAL u otro)", url: GUIA_DEL_PAR }];
   if (!s.href) return [];
   return [{ titulo: `Abrir en el CRM: ${PANTALLA[s.href] ?? s.label}`, url: `${origen}${s.href}` }];

@@ -151,12 +151,12 @@ async function pasoCerebro(): Promise<ReadinessStep> {
       ...base,
       status: "pending",
       nextAction:
-        "Levanta tu agente (AGENTE-GENERAL) al lado del CRM y pon BRAIN_DISPATCH_URL y BOT_API_KEY en el entorno",
+        "Levanta tu agente (AGENTE-GENERAL) al lado del CRM y pon BRAIN_DISPATCH_URL, AGENT_API_KEY y ALBRA_CRM_HMAC_SECRET en el entorno",
       problem:
         despacho.problem === "url"
           ? "BRAIN_DISPATCH_URL no es una dirección válida."
           : despacho.problem === "sin_llave"
-            ? "Falta BOT_API_KEY (16 caracteres o más): sin ella no se firma el despacho."
+            ? "Faltan AGENT_API_KEY y ALBRA_CRM_HMAC_SECRET (16 caracteres o más cada uno): sin ellos no se firma el despacho."
             : null,
     };
   }

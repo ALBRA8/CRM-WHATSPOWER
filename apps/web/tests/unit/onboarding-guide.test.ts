@@ -85,14 +85,14 @@ describe("guía de inicio", () => {
     const steps = all();
     steps[1] = step("ai", "pending", { problem: "El proveedor rechazó tu llave." });
     steps[2] = step("whatsapp", "pending", { problem: "Meta dejó de aceptar el token." });
-    steps[3] = step("brain", "pending", { problem: "Falta BOT_API_KEY." });
+    steps[3] = step("brain", "pending", { problem: "Faltan AGENT_API_KEY y ALBRA_CRM_HMAC_SECRET." });
     steps[4] = step("calendar", "pending", { problem: "Elegiste Zoom pero no está conectado." });
     const guide = guideFrom({ steps, enabled: false });
     expect(guide.steps.map((s) => s.hint)).toEqual([
       null,
       "El proveedor rechazó tu llave.",
       "Meta dejó de aceptar el token.",
-      "Falta BOT_API_KEY.",
+      "Faltan AGENT_API_KEY y ALBRA_CRM_HMAC_SECRET.",
       "Elegiste Zoom pero no está conectado.",
     ]);
     // Un conector desconocido también bloquea: no es «listo» ni «no aplica».

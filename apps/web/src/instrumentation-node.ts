@@ -139,7 +139,7 @@ export function resumeDispatch(): void {
     );
   } else if (config.problem === "sin_llave") {
     console.error(
-      "[boot] BRAIN_DISPATCH_URL está definida pero falta BOT_API_KEY (mínimo 16 caracteres): el despacho al cerebro queda INACTIVO."
+      "[boot] BRAIN_DISPATCH_URL está definida pero faltan los secretos del contrato de despacho AGENT_API_KEY y ALBRA_CRM_HMAC_SECRET (mínimo 16 caracteres cada uno): el despacho al cerebro queda INACTIVO."
     );
   }
 }

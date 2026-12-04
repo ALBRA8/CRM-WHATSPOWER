@@ -62,12 +62,14 @@ export type BrainWarning = "sin_cerebro" | "apagado";
  * sobreviven a un reinicio.
  */
 export type BrainDispatchDto = {
-  /** URL válida y `BOT_API_KEY`: el CRM está empujando turnos. */
+  /** URL válida y los secretos del contrato (`AGENT_API_KEY` + `ALBRA_CRM_HMAC_SECRET`): el CRM está empujando turnos. */
   active: boolean;
   /** Solo host[:puerto]. `null` sin `BRAIN_DISPATCH_URL` o si no es una URL. */
   host: string | null;
   /** `url`: no es http(s) o lleva usuario y clave. `sin_llave`: falta
-   *  `BOT_API_KEY`. Con problema, el despacho NO está activo. */
+   *  `AGENT_API_KEY` o `ALBRA_CRM_HMAC_SECRET` (los secretos DEDICADOS del
+   *  despacho, no la llave de la API del bot). Con problema, el despacho NO
+   *  está activo. */
   problem: "url" | "sin_llave" | null;
   lastDeliveredAt: string | null;
   /** El último turno que no llegó (caducó) o que se sigue reintentando. */

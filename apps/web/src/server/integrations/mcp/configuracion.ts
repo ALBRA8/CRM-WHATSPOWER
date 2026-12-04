@@ -465,7 +465,7 @@ export const HERRAMIENTAS_CONFIGURACION: Herramienta[] = [
     name: "get_brain",
     title: "¿Quién contesta?",
     description:
-      "El agente (cerebro) conectado a este CRM, si contesta y por qué no si no lo hace (sin_cerebro, apagado…). El agente se conecta en el despliegue (BRAIN_DISPATCH_URL + BOT_API_KEY), no desde aquí: si falta, dale al usuario el enlace de get_setup_status.",
+      "El agente (cerebro) conectado a este CRM, si contesta y por qué no si no lo hace (sin_cerebro, apagado…). El agente se conecta en el despliegue (BRAIN_DISPATCH_URL + AGENT_API_KEY + ALBRA_CRM_HMAC_SECRET), no desde aquí: si falta, dale al usuario el enlace de get_setup_status.",
     scope: "configure",
     inputSchema: sinArgs,
     annotations: lectura,

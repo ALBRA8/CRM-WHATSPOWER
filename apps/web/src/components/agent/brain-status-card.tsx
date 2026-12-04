@@ -58,8 +58,8 @@ export function BrainStatusCard({
           <Callout tone="info" icon={Info} title="Sin agente conectado">
             WhatsPower funciona como bandeja manual: tus clientes reciben lo que
             contestes tú. Para que un agente conteste, levántalo al lado del CRM
-            y pon <Env>BRAIN_DISPATCH_URL</Env> y <Env>BOT_API_KEY</Env> en el
-            entorno.{" "}
+            y pon <Env>BRAIN_DISPATCH_URL</Env>, <Env>AGENT_API_KEY</Env> y{" "}
+            <Env>ALBRA_CRM_HMAC_SECRET</Env> en el entorno.{" "}
             <a
               href={GUIA_DEL_PAR_URL}
               target="_blank"
@@ -195,7 +195,7 @@ function dispatchView(d: BrainDispatchDto, now: number): RowView {
     return {
       tone: "warn",
       headline: "No se puede despachar",
-      detail: `Falta BOT_API_KEY (mínimo 16 caracteres): con ella se firma cada turno y contesta el cerebro. ${mientras}`,
+      detail: `Faltan AGENT_API_KEY y ALBRA_CRM_HMAC_SECRET (mínimo 16 caracteres cada uno): con ellos se firma cada turno y contesta el cerebro. ${mientras}`,
     };
   }
   const espera =

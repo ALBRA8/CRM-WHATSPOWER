@@ -27,7 +27,7 @@ Llama a `whoami`: dice de qué negocio son los datos y qué permisos tienes. Si 
 Llama a `get_setup_status`. Resume en pocas líneas qué está listo y qué falta. Separa:
 
 - **Lo que solo puede hacer el dueño en el CRM** (conectar WhatsApp, Google Calendar o Zoom, pegar la llave de la IA): explica para qué sirve cada cosa y da sus enlaces. Para OpenRouter son tres: crear la llave (https://openrouter.ai/settings/keys), cargar saldo (el consumo se cobra ahí, aparte de WhatsPower) y la pantalla Ajustes → IA donde se pega.
-- **Lo que se hace en el despliegue** (lo hace quien instaló WhatsPower, no tú ni la pantalla): conectar el agente que contesta (AGENTE-GENERAL u otro, con `BRAIN_DISPATCH_URL` y `BOT_API_KEY`) y encender la agenda (`AGENDA=on`). Da el enlace de la receta que trae `get_setup_status`.
+- **Lo que se hace en el despliegue** (lo hace quien instaló WhatsPower, no tú ni la pantalla): conectar el agente que contesta (AGENTE-GENERAL u otro, con `BRAIN_DISPATCH_URL`, `AGENT_API_KEY` y `ALBRA_CRM_HMAC_SECRET`) y encender la agenda (`AGENDA=on`). Da el enlace de la receta que trae `get_setup_status`.
 - **Lo que haces tú con las herramientas**: instrucciones, conocimiento, agenda, embudo y respuestas rápidas.
 
 Si el negocio no agenda citas (por ejemplo, un agente que solo atiende una campaña o vende un producto), dile al dueño que el pendiente de la agenda no le impide contestar al agente: lo puede dejar así.

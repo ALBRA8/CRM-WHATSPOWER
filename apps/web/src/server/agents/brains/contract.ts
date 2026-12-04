@@ -356,10 +356,146 @@ export const CABECERA_ORG = "x-whatspower-organization";
 export const CABECERA_EVENTO = "x-whatspower-event";
 
 /**
+ * CONTRATOS_INTEGRACION §2 — cabeceras del despacho Núcleo → AGENTE-GENERAL
+ * (espejo de lo que el puente del agente verifica en cada turno):
+ *
+ *   Authorization: Bearer AGENT_API_KEY
+ *   X-Signature:   HMAC-SHA256(cuerpo + X-Timestamp, ALBRA_CRM_HMAC_SECRET)
+ *   X-Timestamp:   unix en segundos (ventana ±300 s del receptor)
+ *   X-Org-Id:      organization.id — el receptor verifica el eco EXACTO
+ */
+export const CABECERA_CONTRATO_FIRMA = "x-signature";
+export const CABECERA_CONTRATO_TIMESTAMP = "x-timestamp";
+export const CABECERA_CONTRATO_ORG = "x-org-id";
+
+/** El evento único que el puente acepta (§4 del contrato). */
+export const EVENTO_TURNO = "conversation.turn.received" as const;
+
+/** Zona horaria y locale que viajan en la organización del evento. */
+const ZONA_POR_OMISION = "America/Bogota";
+const LOCALE_POR_OMISION = "es";
+
+/** El cuerpo del contrato estándar que entiende el puente (§4). */
+export type CuerpoContratoTurno = {
+  event: typeof EVENTO_TURNO;
+  event_id: string;
+  conversation: { id: string; channel: CanalDelEvento; test: boolean };
+  contact: {
+    id: string;
+    identity: string;
+    name?: string;
+    aiPaused?: boolean;
+  };
+  organization: {
+    id: string;
+    agentId: string;
+    timezone: string;
+    locale: string;
+  };
+  messageIds: string[];
+  turn: { text: string; media: string[]; sinceLastReplyMs: number };
+  capabilities: {
+    booking: boolean;
+    stageMoves: string[];
+    windowOpenUntil: string;
+  };
+};
+
+/**
+ * Envuelve el evento interno en el CONTRATO ESTÁNDAR del despacho — la única
+ * forma que el puente de AGENTE-GENERAL acepta (422 con cualquier otra).
+ *
+ * Pura sobre sus entradas: el orden de las claves sigue el ejemplo de §4 de
+ * CONTRATOS_INTEGRACION. Lo que el CRM sabía hacer (`armarEvento`) queda
+ * interno; lo que cruza la red es ESTE cuerpo.
+ *
+ * - `event_id` es el id del despacho (único por conversación: es la clave de
+ *   idempotencia del puente Y la que la respuesta lleva como `dispatchId`
+ *   para el 409 `dispatch_superado`).
+ * - `organization.agentId` usa el formato D-014 `org:<organizationId>`.
+ * - `timezone`/`locale`: la organización del CRM no los guarda aún; valores
+ *   por omisión sobre `CRM_ORG_TIMEZONE` (y `es`), suficientes para que el
+ *   agente formatee horas.
+ * - `capabilities.stageMoves` vacío: el límite REAL lo publica el contexto
+ *   (`/api/bot/context` → `lead.nextStages`), que es donde el agente lo lee.
+ * - `windowOpenUntil` nunca es null: sin ventana vigente va la época (window
+ *   cerrada), porque el contrato exige una fecha con offset.
+ */
+export function envolverEvento(
+  evento: EventoDespacho,
+  opciones: { timezone?: string; locale?: string; ahora?: Date } = {}
+): CuerpoContratoTurno {
+  const texts = evento.messages
+    .map((m) => m.text ?? "")
+    .filter((t) => t.length > 0);
+  const media = evento.messages
+    .map((m) => m.mediaId)
+    .filter((id): id is string => Boolean(id));
+  const ahora = opciones.ahora ?? new Date();
+  const desdeUltima = Math.max(
+    0,
+    ahora.getTime() - new Date(evento.lastMessageAt).getTime()
+  );
+  return {
+    event: EVENTO_TURNO,
+    event_id: evento.dispatchId,
+    conversation: {
+      id: evento.conversation.id,
+      channel: evento.conversation.channel,
+      test: evento.conversation.test === true,
+    },
+    contact: {
+      id: evento.contact.id,
+      identity: evento.contact.identity,
+      ...(evento.contact.displayName ? { name: evento.contact.displayName } : {}),
+    },
+    organization: {
+      id: evento.organization.id,
+      agentId: `org:${evento.organization.id}`,
+      timezone:
+        opciones.timezone ??
+        (process.env.CRM_ORG_TIMEZONE?.trim() || ZONA_POR_OMISION),
+      locale: opciones.locale ?? LOCALE_POR_OMISION,
+    },
+    messageIds: evento.messages.map((m) => m.id),
+    turn: {
+      text: texts.join("\n"),
+      media,
+      sinceLastReplyMs: desdeUltima,
+    },
+    capabilities: {
+      // Solo WhatsApp ofrece reservas (los canales sociales no tienen agenda).
+      booking: evento.conversation.channel === "whatsapp",
+      stageMoves: [],
+      windowOpenUntil:
+        evento.conversation.windowExpiresAt ?? new Date(0).toISOString(),
+    },
+  };
+}
+
+/**
+ * Firma del contrato estándar: HMAC-SHA256(cuerpo + timestamp) en hex
+ * minúscula, SIN prefijo — byte a byte la fórmula que el puente verifica
+ * (`compute_dispatch_signature` de AGENTE-GENERAL, heredada del original
+ * Python `hmac.new(secret, raw_body + str(ts), sha256)`).
+ */
+export function firmarContrato(
+  cuerpoCrudo: string,
+  secreto: string,
+  timestamp: string
+): string {
+  return createHmac("sha256", secreto)
+    .update(Buffer.concat([Buffer.from(cuerpoCrudo, "utf8"), Buffer.from(timestamp, "utf8")]))
+    .digest("hex");
+}
+
+/**
  * Firma del cuerpo CRUDO, con prefijo `sha256=`.
  *
  * El prefijo es contrato: el webhook de Zernio NO lo lleva y el nuestro SÍ. La
- * asimetría es del proveedor, no nuestra.
+ * asimetría es del proveedor, no nuestra. (Hoy la usan los eventos que no son
+ * un turno — `avisarOlvido` — y el webhook del puente QR, que tiene su propio
+ * par firma/verificación.)
  */
 export function firmarCuerpo(cuerpoCrudo: string, secreto: string): string {
   const hex = createHmac("sha256", secreto)

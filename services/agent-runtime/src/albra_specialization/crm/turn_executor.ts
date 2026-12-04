@@ -351,21 +351,26 @@ export class TurnExecutor {
         return client.guardar_ficha(org_id, event.conversation.id, ficha as Record<string, unknown>);
       }
       case "mover_etapa": {
-        const stage_id = typeof args["stageId"] === "string" ? (args["stageId"] as string) : null;
-        if (!stage_id) return { ok: false, error: "mover_etapa: falta stageId" };
+        const stage = typeof args["stage"] === "string" ? (args["stage"] as string).trim() : null;
+        const stage_id = stage ?? (typeof args["stageId"] === "string" ? (args["stageId"] as string).trim() : null);
+        if (!stage_id) return { ok: false, error: "mover_etapa: falta stage (el nombre o id de la etapa)" };
         // Validación local ANTES de llamar al CRM: sólo etapas permitidas
-        // (lead.nextStages del contexto — adelante y abiertas).
+        // (lead.nextStages del contexto — adelante y abiertas; por id o nombre).
         const allowed = hydrated.context.lead?.nextStages ?? [];
         if (!hydrated.context.lead) {
           return { ok: false, error: "mover_etapa: la persona no tiene lead en el pipeline" };
         }
-        if (!allowed.includes(stage_id)) {
+        const pedido = stage_id.trim().toLowerCase();
+        const permitida = allowed.find(
+          (s) => s.id.toLowerCase() === pedido || s.name.toLowerCase() === pedido,
+        );
+        if (!permitida) {
           return {
             ok: false,
-            error: `mover_etapa: etapa "${stage_id}" no permitida (permitidas: ${allowed.join(", ") || "ninguna"})`,
+            error: `mover_etapa: etapa "${stage_id}" no permitida (permitidas: ${allowed.map((s) => s.name).join(", ") || "ninguna"})`,
           };
         }
-        return client.mover_etapa(org_id, hydrated.context.lead.id, stage_id);
+        return client.mover_etapa(org_id, event.conversation.id, permitida.name);
       }
       case "escalar_humano": {
         const reason = typeof args["reason"] === "string" ? (args["reason"] as string) : null;

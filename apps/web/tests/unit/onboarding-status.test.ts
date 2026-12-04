@@ -92,25 +92,29 @@ describe("036 — «Conecta tu agente»", () => {
     expect(getBrainHealth).not.toHaveBeenCalled();
   });
 
-  it("sin BOT_API_KEY lo dice como problema", async () => {
+  it("sin los secretos del contrato lo dice como problema", async () => {
     vi.stubEnv("BRAIN_DISPATCH_URL", "http://agente:8000/crm/dispatch");
-    vi.stubEnv("BOT_API_KEY", "");
-    expect((await paso("brain"))?.problem).toMatch(/BOT_API_KEY/);
+    vi.stubEnv("AGENT_API_KEY", "");
+    vi.stubEnv("ALBRA_CRM_HMAC_SECRET", "");
+    expect((await paso("brain"))?.problem).toMatch(/AGENT_API_KEY/);
+    expect((await paso("brain"))?.problem).toMatch(/ALBRA_CRM_HMAC_SECRET/);
   });
 
   it("configurado y con el /health en línea → listo; le pregunta al /health del mismo origen", async () => {
     vi.stubEnv("BRAIN_DISPATCH_URL", "http://agente:8000/crm/dispatch");
-    vi.stubEnv("BOT_API_KEY", LLAVE);
+    vi.stubEnv("AGENT_API_KEY", LLAVE);
+    vi.stubEnv("ALBRA_CRM_HMAC_SECRET", LLAVE);
     getBrainHealth.mockResolvedValue({ reachable: true, host: "agente:8000", checkedAt: "", version: "2.0.0" });
     const s = await paso("brain");
     expect(s).toMatchObject({ status: "ready", problem: null });
     expect(s?.nextAction).toContain("2.0.0");
-    expect(getBrainHealth).toHaveBeenCalledWith("http://agente:8000/health");
+    expect(getBrainHealth).toHaveBeenCalledWith("http://agente:8000/api/v1/health");
   });
 
   it("configurado pero el /health no contesta → pendiente con el motivo", async () => {
     vi.stubEnv("BRAIN_DISPATCH_URL", "http://agente:8000/crm/dispatch");
-    vi.stubEnv("BOT_API_KEY", LLAVE);
+    vi.stubEnv("AGENT_API_KEY", LLAVE);
+    vi.stubEnv("ALBRA_CRM_HMAC_SECRET", LLAVE);
     getBrainHealth.mockResolvedValue({ reachable: false, host: "agente:8000", checkedAt: "", problem: "network" });
     const s = await paso("brain");
     expect(s?.status).toBe("pending");

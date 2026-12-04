@@ -48,6 +48,18 @@ export const GENERATED_SECRETS = {
     generate: () => randomBytes(32).toString("hex"),
     openssl: "openssl rand -hex 32",
   },
+  // CONTRATOS_INTEGRACION §2 — los secretos DEDICADOS del contrato de despacho
+  // (CRM → AGENTE-GENERAL): Bearer + HMAC sobre el cuerpo con X-Timestamp.
+  // DEDICADOS, no la llave del bot: el puente del agente los verifica con los
+  // mismos valores, y sin NINGUNO de los dos el despacho queda inactivo.
+  AGENT_API_KEY: {
+    generate: () => randomBytes(32).toString("hex"),
+    openssl: "openssl rand -hex 32",
+  },
+  ALBRA_CRM_HMAC_SECRET: {
+    generate: () => randomBytes(32).toString("hex"),
+    openssl: "openssl rand -hex 32",
+  },
 } as const;
 
 export type GeneratedSecret = keyof typeof GENERATED_SECRETS;
