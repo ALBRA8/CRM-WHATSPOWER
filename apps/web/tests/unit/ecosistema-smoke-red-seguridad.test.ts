@@ -330,7 +330,7 @@ describe("ecosistema:smoke — la red de seguridad (restauración ante cualquier
 
     await restaurarEstadoHumo(sql, ORG, estadoOriginal, mutaciones);
     expect(sql.metaCred).toHaveLength(1); // la conexión REAL sigue ahí
-    expect(sql.metaCred[0].phone_number_id).toBe("PN_REAL_0001");
+    expect((sql.metaCred[0] as Record<string, unknown>).phone_number_id).toBe("PN_REAL_0001");
   });
 
   it("RS-6: borrarCampana2B elimina la campaña de humo con sus ítems/enlaces y no explota sin archivo", async () => {
