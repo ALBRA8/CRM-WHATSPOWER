@@ -203,7 +203,10 @@ const GRAFO_CONGELADO: Record<string, number> = {
   "conversations->agents": 2,
   "conversations->attribution": 1,
   "conversations->channels": 10,
-  "conversations->crm": 1,
+  // D-047 — el hilo de la Bandeja pregunta si el contacto pidió «no contactar»
+  // para AVISAR (no para bloquear): segunda arista consciente, en la misma
+  // dirección que ya existía. El CRM sigue siendo el dueño único de la baja.
+  "conversations->crm": 2,
   "conversations->platform": 6,
   "crm->agents": 1,
   "crm->attribution": 2,

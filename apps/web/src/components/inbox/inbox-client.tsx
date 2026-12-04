@@ -66,6 +66,8 @@ export function InboxClient({
   );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<MessageDto[]>([]);
+  /** D-047: el contacto de la conversación abierta pidió «no contactar». */
+  const [suprimido, setSuprimido] = useState(false);
   // 050 — Las notas internas de la conversación abierta.
   const [notas, setNotas] = useState<NotaDto[]>([]);
   // 054 — Cambios de etapa y traspaso, para pintarlos en el hilo.
@@ -135,8 +137,15 @@ export function InboxClient({
       `/api/conversations/${conversationId}/messages`
     ).catch(() => null);
     if (!res?.ok) return;
-    const data = (await res.json()) as { messages: MessageDto[] };
-    if (selectedIdRef.current === conversationId) setMessages(data.messages);
+    const data = (await res.json()) as {
+      messages: MessageDto[];
+      /** D-047: el contacto pidió «no contactar». Avisa; no bloquea la respuesta. */
+      contacto?: { suprimido?: boolean };
+    };
+    if (selectedIdRef.current === conversationId) {
+      setMessages(data.messages);
+      setSuprimido(Boolean(data.contacto?.suprimido));
+    }
   }, []);
 
   const refetchNotas = useCallback(async (conversationId: string) => {
@@ -161,6 +170,7 @@ export function InboxClient({
     (id: string) => {
       setSelectedId(id);
       setMessages([]);
+      setSuprimido(false);
       setNotas([]);
       setEventos([]);
       setReplyTo(null);
@@ -200,6 +210,7 @@ export function InboxClient({
     if (selectedIdRef.current === id) {
       setSelectedId(null);
       setMessages([]);
+      setSuprimido(false);
       setNotas([]);
       setEventos([]);
       setReplyTo(null);
@@ -601,6 +612,7 @@ export function InboxClient({
               // a él: el aviso «Imagen reenviada a…» no pasa a otra.
               key={selected.id}
               conversation={selected}
+              suprimido={suprimido}
               onSend={sendText}
               replyTo={replyTo?.conversationId === selected.id ? replyTo : null}
               onReplyChange={setReplyTo}
