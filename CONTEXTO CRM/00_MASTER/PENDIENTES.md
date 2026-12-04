@@ -64,4 +64,4 @@ Pruebas: `tests/unit/resolucion-org.test.ts` (estrategia) + `tests/unit/instance
 
 1. **Timeout del `CrmPort` de 2B en dev** (`TIMEOUT_DEFAULT_MS = 2000` en el repo ULTRA): en equipos modestos el CRM responde en 0,5-1,7 s con picos y aparece `CRM_INALCANZABLE` intermitente. **Aplazado por decisión del propietario**; es un cambio en el repo ULTRA (variable de entorno o default más alto en dev), no en este.
 2. **Residuo del smoke en la base del proyecto:** ~20 conversaciones de humo (`SMOKE-1..4`, «Humo de Prueba») y un par de etapas `SMOKE_INICIO`/`SMOKE_AVANZAR`. Las credenciales (IA y WhatsApp) y los candados ya se restauran solos. La limpieza de conversaciones se hace por la vía de la app cuando se pida.
-3. **PRs pendientes de fusión:** **#7** (`fix(smoke): bucle de herramientas y etapas deterministas`, CI en verde) y **#4** (D-047, aviso de supresión en la Bandeja, CI en verde). `main` está en `7bed8be`.
+3. **PRs del cableado: FUSIONADAS.** `main` va por **`d8c7534`** — PR #6 (`7bed8be`, cableado), PR #4 (`79b9e79`, D-047 aviso de supresión) y PR #7 (`d8c7534`, smoke determinista). No queda ninguna PR abierta.
