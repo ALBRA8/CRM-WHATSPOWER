@@ -12,7 +12,7 @@
 | Master | `00_MASTER/ROADMAP_CONSTRUCCION.md` | APROBADO (F3) | fases F0-F12 con sprints y criterios de aceptación |
 | Master | `00_MASTER/MATRIZ_PARIDAD_VOCERO.md` | VIVA | 156 capacidades: conservadas / adaptadas / pendientes |
 | Master | `00_MASTER/GLOSSARY.md` | V1 | términos del proyecto |
-| Decisions | `01_DECISIONS/DECISION_LOG.md` | POPULATED (D-001..D-046) | decisiones arquitectónicas, de integración y de proceso |
+| Decisions | `01_DECISIONS/DECISION_LOG.md` | POPULATED (D-001..D-048) | decisiones arquitectónicas, de integración y de proceso |
 | Decisions | `01_DECISIONS/ADR-001_PROPIEDAD_UNICA.md` | **APROBADO CON ENMIENDAS (2026-12-01, D-039) · B1/B2 EJECUTADAS; B3/B4 SIN EJECUTAR** | propiedad única por capacidad en el producto de 3 niveles; enmiendas E-1..E-8 de la revisión A-012 incorporadas (§7 del ADR); B1 (D-040) y B2 (D-041) ejecutadas, B3/B4 esperan orden expresa fase a fase |
 | Processes | `02_PROCESSES/PROCESS_INDEX.md` | POPULATED | procesos de trabajo: aceptación, reversión, paridad, licencias |
 | Findings | `03_FINDINGS/FINDINGS_INDEX.md` | POPULATED (F-001..F-010) | hallazgos de auditoría y construcción con evidencia |

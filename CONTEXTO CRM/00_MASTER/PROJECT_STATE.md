@@ -1,7 +1,7 @@
 # PROJECT STATE — CRM WhatsPower
 
 **Estado unificado:** FASE 4 COMPLETADA (S4.1-S4.4) + F5 ENTREGADA + CIERRE OPERATIVO POST-F5 ENTREGADO (sin activación pública: pendiente de aprobación expresa del propietario) + **PARTE B APROBADA (D-039) · FASE B1 EJECUTADA (D-040) · FASE B2 / PARTE C EJECUTADA (D-041): el CrmPort conecta 2A/2B al dueño único con E2E tri-servicio 32/32 SENT=0 (24/24 en la corrida de B2, con la versión del arnés sin S7); B3/B4 a la espera de orden expresa**. + **AGENT-RUNTIME INCORPORADO (2026-12-04): el gemelo Node de AGENTE-GENERAL (`e707092`, MIT) vive como `services/agent-runtime` — el único cerebro con `AGENT_API_KEY` timing-safe, LLM exclusivo por el proxy del CRM y el ecosistema completo arrancando con 5 servicios saludables (CRM/QR/2A/2B/agent-runtime); suite del paquete 723/723 y workspace `-r` en verde**.
-**Última actualización:** 2026-12-04 (agent-runtime incorporado en `integracion/b2-unificacion`: paquete 723/723, `pnpm -r` typecheck/lint/test/build exit=0 con CRM 1926/1926, ecosistema 5/5 servicios saludables con el cerebro en :3005).
+**Última actualización:** 2026-12-04 (agent-runtime incorporado; cableado del ecosistema CERRADO y fusionado en `main d8c7534`: PR #6 (firma del contrato con los dos secretos, organización real, `--stop` con pertenencia, arranque que verifica) + PR #4 (D-047 aviso de supresión en la Bandeja) + PR #7 (smoke determinista); `pnpm ecosistema:smoke` **OK 10 pasos** — 401 y `TENANT_MISMATCH` verificados resueltos; sin PRs abiertas)
 **Fuente:** ejecución real en sandbox de construcción + documentos rectores de F0-F3.
 
 ## Estado por fase

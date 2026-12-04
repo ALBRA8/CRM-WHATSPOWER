@@ -57,3 +57,11 @@ Pruebas: `tests/unit/resolucion-org.test.ts` (estrategia) + `tests/unit/instance
 **Criterios de aceptación:** doctor `✓` en ese estado · batería T1-T15 26/26 con la app real (no solo con el arnés) · suite completa en verde sin `set_config` manual en las pruebas · ningún `getDb()` directo en dominios · rollback documentado (volver a `DATABASE_URL` dueño y quitar `003` no es trivial: la política no se borra sola).
 
 **Mientras tanto:** `DATABASE_URL_RUNTIME` debe seguir **SIN definir** (dejarlo la rompe). No aplicar `003` «para probar» en una base con datos: no mejora el aislamiento con el rol actual y complica la vuelta atrás.
+
+## 9. Cableado del ecosistema — cerrado, con tres pendientes menores (2026-12-04, D-048)
+
+**Estado:** el `TENANT_MISMATCH` y el **401** del despacho están cerrados y verificados (`pnpm ecosistema:smoke` **OK, 10 pasos**). Quedan tres cosas pequeñas:
+
+1. **Timeout del `CrmPort` de 2B en dev** (`TIMEOUT_DEFAULT_MS = 2000` en el repo ULTRA): en equipos modestos el CRM responde en 0,5-1,7 s con picos y aparece `CRM_INALCANZABLE` intermitente. **Aplazado por decisión del propietario**; es un cambio en el repo ULTRA (variable de entorno o default más alto en dev), no en este.
+2. **Residuo del smoke en la base del proyecto:** ~20 conversaciones de humo (`SMOKE-1..4`, «Humo de Prueba») y un par de etapas `SMOKE_INICIO`/`SMOKE_AVANZAR`. Las credenciales (IA y WhatsApp) y los candados ya se restauran solos. La limpieza de conversaciones se hace por la vía de la app cuando se pida.
+3. **PRs del cableado: FUSIONADAS.** `main` va por **`d8c7534`** — PR #6 (`7bed8be`, cableado), PR #4 (`79b9e79`, D-047 aviso de supresión) y PR #7 (`d8c7534`, smoke determinista). No queda ninguna PR abierta.

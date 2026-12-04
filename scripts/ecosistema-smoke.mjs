@@ -28,13 +28,17 @@
  *   - El smoke se niega a correr si la BD del CRM no parece instancia de
  *     prueba (nombre terminado en _test o _dev), salvo que se pase la bandera
  *     explícita --instancia-de-prueba.
+ *   - NO es destructivo con la conexión real: si la instancia ya tiene un
+ *     número conectado se REUTILIZA su phone_number_id (con el arranque en
+ *     --dev, META_GRAPH_BASE_URL apunta al mock del CRM y el envío sale por el
+ *     simulador); solo en una instancia sin conexión se crea una de humo.
  *   - TODO lo que crea queda ETIQUETADO: contactos «Humo de Prueba
  *     (ecosistema-smoke)», mensajes con marcadores [SMOKE-n], etapas
  *     SMOKE_* del pipeline, campaña «ecosistema-smoke-…» en 2B.
  *   - Al terminar (en el finally, con cualquier excepción, y ante
  *     SIGINT/SIGTERM) RESTAURA credencial de IA e interruptor del agente,
- *     elimina la credencial de WhatsApp de humo y BORRA sus datos
- *     (contactos con conversaciones/mensajes/leads/despachos en cascada,
+ *     elimina la credencial de WhatsApp de humo (SOLO si se creó) y BORRA sus
+ *     datos (contactos con conversaciones/mensajes/leads/despachos en cascada,
  *     etapas SMOKE_* y la campaña de 2B). Cada paso imprime OK/FALLA y el
  *     proceso sale 0 solo si TODOS los pasos pasaron.
  */
@@ -101,7 +105,11 @@ const idDe = (prefijo) => `${prefijo}_smoke_${nano()}`
 
 async function salud(url) {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(2000) })
+    // 2 s era demasiado para un equipo con poca RAM: con el CRM en dev
+    // compilando o el disco ocupado, /api/health tarda 1,6-6 s y el smoke
+    // declaraba «caído» un servicio que estaba perfectamente vivo. Un falso
+    // negativo aquí invalida toda la prueba, así que se da margen. (23d53b3)
+    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) })
     return res.ok
   } catch {
     return false
@@ -147,7 +155,14 @@ function arrancarLlmFalso() {
       try { cuerpo = JSON.parse(Buffer.concat(trozos).toString('utf8')) } catch {}
       const mensajes = Array.isArray(cuerpo.messages) ? cuerpo.messages : []
       const ultimaTarea = [...mensajes].reverse().find((m) => m.role === 'user')?.content ?? ''
-      const conResultados = mensajes.some((m) => m.role === 'tool')
+      // «Este turno ya ejecutó una herramienta» = hay un resultado `tool`
+      // DESPUÉS del último mensaje del cliente. Mirar solo si existe algún
+      // `tool` en el payload era un error: en un SEGUNDO turno de la misma
+      // conversación el historial ya trae el resultado del turno anterior, el
+      // falso respondía texto y la herramienta no se pedía nunca (por eso
+      // `mover_etapa` fallaba solo cuando reusaba la conversación). (21fea99)
+      const roles = mensajes.map((m) => m.role)
+      const conResultados = roles.lastIndexOf('tool') > roles.lastIndexOf('user')
       let mensaje
       if (ultimaTarea.includes('[SMOKE-1]')) {
         mensaje = conResultados
@@ -244,12 +259,16 @@ export async function capturarEstadoOriginal(sql, orgId) {
 
 /**
  * MUTACIONES del smoke: credencial de IA → LLM falso, credencial de WhatsApp
- * de humo (meta_credentials) e interruptor del agente ON. Todo queda anotado
- * en `mutaciones` para que la restauración sepa qué deshacer.
+ * de humo (SOLO si la instancia no tiene conexión) e interruptor del agente
+ * ON. Todo queda anotado en `mutaciones` para que la restauración sepa qué
+ * deshacer.
  */
 export async function aplicarMutacionesHumo(sql, orgId, estadoOriginal, { llmBaseUrl, token, encryptionKey }) {
   const enc = cifrarToken(encryptionKey, token)
   const tokenCredHumo = cifrarToken(encryptionKey, token)
+  // Higiene (23d53b3): una corrida anterior interrumpida pudo dejar su conexión
+  // de humo. Se reconoce por su marca (SMOKE_WABA / smoke_pn_) y no toca ninguna real.
+  await sql`DELETE FROM meta_credentials WHERE organization_id = ${orgId} AND (waba_id = 'SMOKE_WABA' OR phone_number_id LIKE 'smoke_pn_%')`
   const aiCredentialId = estadoOriginal.credencialIa?.id ?? idDe('aicred')
   await sql`
     INSERT INTO ai_credentials (id, organization_id, provider, base_url, model, token_cipher, token_iv, token_tag, token_last4, status, updated_at)
@@ -260,21 +279,35 @@ export async function aplicarMutacionesHumo(sql, orgId, estadoOriginal, { llmBas
       token_last4 = ${token.slice(-4)}, status = 'active', status_reason = null, updated_at = now()
   `
   // Conexión de WhatsApp simulada: el webhook enruta por phone_number_id.
-  const phoneNumberId = `smoke_pn_${nano()}`
-  await sql`
-    INSERT INTO meta_credentials (id, organization_id, waba_id, phone_number_id, display_phone_number, token_cipher, token_iv, token_tag, status)
-    VALUES (${idDe('cred')}, ${orgId}, 'SMOKE_WABA', ${phoneNumberId}, '5215599990000', ${tokenCredHumo.cipher}, ${tokenCredHumo.iv}, ${tokenCredHumo.tag}, 'connected')
-    ON CONFLICT (phone_number_id) DO NOTHING
-  `
+  //
+  // NO es destructivo (23d53b3): si la instancia ya tiene un número conectado
+  // (real), se REUTILIZA su phone_number_id y no se toca la fila. Con el
+  // arranque en --dev, `META_GRAPH_BASE_URL` ya apunta al mock del CRM, así
+  // que el envío sale igual por el simulador. Solo en una instancia sin
+  // conexión se crea una de humo, y en ese caso se borra al terminar.
+  const existente = (await sql`SELECT phone_number_id FROM meta_credentials WHERE organization_id = ${orgId} LIMIT 1`)[0]
+  let phoneNumberId
+  let credencialHumoCreada = false
+  if (existente?.phone_number_id) {
+    phoneNumberId = existente.phone_number_id
+  } else {
+    phoneNumberId = `smoke_pn_${nano()}`
+    await sql`
+      INSERT INTO meta_credentials (id, organization_id, waba_id, phone_number_id, display_phone_number, token_cipher, token_iv, token_tag, status)
+      VALUES (${idDe('cred')}, ${orgId}, 'SMOKE_WABA', ${phoneNumberId}, '5215599990000', ${tokenCredHumo.cipher}, ${tokenCredHumo.iv}, ${tokenCredHumo.tag}, 'connected')
+    `
+    credencialHumoCreada = true
+  }
   // El interruptor del Agente (036): sin él, la ingesta NO encola despachos.
   await sql`UPDATE agent_profile SET enabled = true WHERE organization_id = ${orgId}`
-  return { aiCredentialId, phoneNumberId }
+  return { aiCredentialId, phoneNumberId, credencialHumoCreada }
 }
 
 /**
  * RESTAURACIÓN del estado original (idempotente, mejor esfuerzo por ítem):
  * credencial de IA (UPDATE de vuelta, o DELETE si la org no tenía),
- * interruptor del agente y credencial de humo de WhatsApp.
+ * interruptor del agente y credencial de humo de WhatsApp (SOLO si el smoke
+ * la creó: la conexión real de la instancia jamás se toca).
  */
 export async function restaurarEstadoHumo(sql, orgId, estadoOriginal, mutaciones) {
   const restaurados = []
@@ -283,7 +316,7 @@ export async function restaurarEstadoHumo(sql, orgId, estadoOriginal, mutaciones
   try {
     const c = estadoOriginal?.credencialIa
     if (c) {
-      await sql`UPDATE ai_credentials SET provider = ${c.provider}, base_url = ${c.base_url}, model = ${c.model}, token_cipher = ${c.token_cipher}, token_iv = ${c.token_iv}, token_tag = ${c.token_tag}, token_last4 = ${c.token_last4}, status = ${c.status}, status_reason = ${c.status_reason ?? null}, updated_at = now() WHERE id = ${c.id}`
+      await sql`UPDATE ai_credentials SET provider = ${c.provider}, base_url = ${c.base_url}, model = ${c.model}, token_cipher = ${c.token_cipher}, token_iv = ${c.token_iv}, token_tag = ${c.token_tag}, token_last4 = ${c.token_last4}, status = ${c.status}, status_reason = ${c.status_reason ?? null}, updated_at = ${c.updated_at} WHERE id = ${c.id}`
       restaurados.push(`credencial de IA restaurada (${c.provider}/${c.model ?? '?'})`)
     } else if (mutaciones?.aiCredentialId) {
       await sql`DELETE FROM ai_credentials WHERE id = ${mutaciones.aiCredentialId}`
@@ -301,10 +334,10 @@ export async function restaurarEstadoHumo(sql, orgId, estadoOriginal, mutaciones
   } catch (e) {
     errores.push(`interruptor del agente: ${e instanceof Error ? e.message : String(e)}`)
   }
-  // 3) Credencial de humo de WhatsApp: fuera.
+  // 3) Credencial de humo de WhatsApp: fuera — pero SOLO la que creó el smoke.
   try {
-    if (mutaciones?.phoneNumberId) {
-      await sql`DELETE FROM meta_credentials WHERE phone_number_id = ${mutaciones.phoneNumberId}`
+    if (mutaciones?.credencialHumoCreada && mutaciones?.phoneNumberId) {
+      await sql`DELETE FROM meta_credentials WHERE organization_id = ${orgId} AND phone_number_id = ${mutaciones.phoneNumberId}`
       restaurados.push('credencial de WhatsApp de humo eliminada')
     }
   } catch (e) {
@@ -358,8 +391,8 @@ export async function limpiarDatosHumo(sql, orgId, inventario) {
 
 /**
  * Borra la CAMPAÑA de humo de 2B (SQLite de broadcast, el mismo archivo que
- * usa server/worker): ítems, enlaces rastreados, leads realtime, fatiga y la
- * campaña. Best-effort: si el archivo no está, no explota.
+ * usa server/worker): ítems, enlaces rastreados y clics, leads realtime,
+ * fatiga y la campaña. Best-effort: si el archivo no está, no explota.
  */
 export async function borrarCampana2B({ dbPath, campaignId }) {
   if (!campaignId || !dbPath || !fs.existsSync(dbPath)) {
@@ -469,7 +502,9 @@ async function main() {
   try {
     const res = await fetch(`http://127.0.0.1:${PUERTO_CRM}/api/bot/lock?contacto=smoke-descubrimiento-org`, {
       headers: { 'x-api-key': envCrm.BOT_API_KEY },
-      signal: AbortSignal.timeout(5000),
+      // Igual que el probe de salud: en dev la primera llamada compila la ruta
+      // (20-45 s en un equipo lento) y 5 s convertían eso en «sin organización».
+      signal: AbortSignal.timeout(60_000),
     })
     if (res.ok) {
       const body = await res.json()
@@ -594,9 +629,19 @@ async function main() {
       const stgAvanzar = idDe('stg')
       const stgInicio = idDe('stg')
       inventario.etapas.add(stgAvanzar).add(stgInicio)
-      await sql`INSERT INTO pipeline_stage (id, organization_id, name, position, kind) VALUES
-      (${stgInicio}, ${orgId}, 'SMOKE_INICIO', 900, 'open'),
-      (${stgAvanzar}, ${orgId}, 'SMOKE_AVANZAR', 901, 'open')`
+      // Idempotente (21fea99): si una corrida anterior ya dejó las etapas de
+      // humo, se reutilizan en vez de duplicarlas (dos SMOKE_AVANZAR con la
+      // misma posición hacían ambiguo el `nextStages` que recibe el agente).
+      await sql`
+        INSERT INTO pipeline_stage (id, organization_id, name, position, kind)
+        SELECT ${stgInicio}, ${orgId}, 'SMOKE_INICIO', 900, 'open'
+         WHERE NOT EXISTS (SELECT 1 FROM pipeline_stage WHERE organization_id = ${orgId} AND name = 'SMOKE_INICIO')
+      `
+      await sql`
+        INSERT INTO pipeline_stage (id, organization_id, name, position, kind)
+        SELECT ${stgAvanzar}, ${orgId}, 'SMOKE_AVANZAR', 901, 'open'
+         WHERE NOT EXISTS (SELECT 1 FROM pipeline_stage WHERE organization_id = ${orgId} AND name = 'SMOKE_AVANZAR')
+      `
       llm.fijarEtapaMover('SMOKE_AVANZAR')
       await entrante(telefono1, '[SMOKE-2] ¿Qué sigue ahora?')
       const etapa = await esperar(async () => {
@@ -765,7 +810,7 @@ async function main() {
   } finally {
     // RESTAURACIÓN GARANTIZADA: ante cualquier excepción a mitad de ejecución
     // (y ante SIGINT/SIGTERM vía la misma red), el estado queda como estaba y
-    // los datos de humo se borran.
+    // los datos de humo se borran. Sin esto, correr el smoke cambiaba el negocio.
     const limpieza = await red.restaurar('fin del smoke')
     const sinErrores = limpieza.errores.length === 0
     const hecho = [...limpieza.restaurados, ...limpieza.borrados, ...(limpieza.campana ? [limpieza.campana] : [])]

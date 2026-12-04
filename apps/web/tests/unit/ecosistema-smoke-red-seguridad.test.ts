@@ -63,6 +63,9 @@ function crearSqlFalso() {
     if (texto.startsWith("SELECT enabled FROM agent_profile")) {
       return Promise.resolve(filas(perfiles.filter((r) => r.organization_id === params[0])));
     }
+    if (texto.startsWith("SELECT phone_number_id FROM meta_credentials")) {
+      return Promise.resolve(filas(metaCred.filter((r) => r.organization_id === params[0])));
+    }
     if (texto.startsWith("INSERT INTO ai_credentials")) {
       // Los literales ('openai_compatible', 'smoke-model', 'active', now()) NO son placeholders:
       // params = [id, orgId, base_url, token_cipher, token_iv, token_tag, token_last4]
@@ -74,11 +77,11 @@ function crearSqlFalso() {
       return Promise.resolve(filas([]));
     }
     if (texto.startsWith("UPDATE ai_credentials SET")) {
-      // provider, base_url, model, token_cipher, token_iv, token_tag, token_last4, status, status_reason, WHERE id
-      const [provider, baseUrl, model, cipher, iv, tag, last4, status, statusReason, id] = params as (string | null)[];
+      // provider, base_url, model, token_cipher, token_iv, token_tag, token_last4, status, status_reason, updated_at, WHERE id
+      const [provider, baseUrl, model, cipher, iv, tag, last4, status, statusReason, updatedAt, id] = params as (string | null)[];
       const fila = aiCred.find((r) => r.id === id);
       if (!fila) throw new Error(`restauración: no existe la credencial ${id}`);
-      Object.assign(fila, { provider, base_url: baseUrl, model, token_cipher: cipher, token_iv: iv, token_tag: tag, token_last4: last4, status, status_reason: statusReason });
+      Object.assign(fila, { provider, base_url: baseUrl, model, token_cipher: cipher, token_iv: iv, token_tag: tag, token_last4: last4, status, status_reason: statusReason, updated_at: updatedAt });
       return Promise.resolve(filas([]));
     }
     if (texto.startsWith("DELETE FROM ai_credentials")) {
@@ -94,8 +97,21 @@ function crearSqlFalso() {
       return Promise.resolve(filas([]));
     }
     if (texto.startsWith("DELETE FROM meta_credentials")) {
+      if (texto.includes("LIKE")) {
+        // Higiene al arrancar: restos de humo de una corrida interrumpida
+        // (SMOKE_WABA / smoke_pn_%) — jamás toca conexiones reales.
+        const orgId = params[0] as string;
+        const antes = metaCred.length;
+        for (let i = metaCred.length - 1; i >= 0; i--) {
+          const m = metaCred[i] as Record<string, unknown>;
+          if (m.organization_id === orgId && (m.waba_id === "SMOKE_WABA" || String(m.phone_number_id).startsWith("smoke_pn_"))) metaCred.splice(i, 1);
+        }
+        return Promise.resolve(filas([], antes - metaCred.length));
+      }
       const pn = params[0] as string;
-      const idx = metaCred.findIndex((r) => r.phone_number_id === pn);
+      // Borrado acotado del humo: WHERE organization_id = ? AND phone_number_id = ?
+      const orgId = texto.includes("phone_number_id =") && params.length > 1 ? (params[1] as string) : pn;
+      const idx = metaCred.findIndex((r) => r.phone_number_id === orgId);
       if (idx >= 0) metaCred.splice(idx, 1);
       return Promise.resolve(filas([], idx >= 0 ? 1 : 0));
     }
@@ -244,9 +260,9 @@ describe("ecosistema:smoke — la red de seguridad (restauración ante cualquier
     expect(tercera).toBe(primera);
     expect(cierres).toBe(1); // el LLM falso se cierra UNA sola vez
 
-    const deletesCredHumo = sql.consultas.filter((c) => c.texto.startsWith("DELETE FROM meta_credentials")).length;
+    const deletesCredHumo = sql.consultas.filter((c) => c.texto.startsWith("DELETE FROM meta_credentials") && c.texto.includes("phone_number_id =") && c.texto.includes("organization_id")).length;
     const updatesCred = sql.consultas.filter((c) => c.texto.startsWith("UPDATE ai_credentials")).length;
-    expect(deletesCredHumo).toBe(1); // un solo DELETE de la credencial de humo
+    expect(deletesCredHumo).toBe(1); // un solo DELETE acotado de la credencial de humo
     expect(updatesCred).toBe(1); // un solo UPDATE de la credencial de IA
     expect(primera.errores).toEqual([]);
   });
@@ -299,6 +315,22 @@ describe("ecosistema:smoke — la red de seguridad (restauración ante cualquier
     const conBandera = comprobarInstanciaDePrueba({ databaseUrl: "postgres://u:p@h:5433/whatspower", banderaExplicita: true });
     expect(conBandera.ok).toBe(true);
     expect(conBandera.motivo).toContain("bajo tu responsabilidad");
+  });
+
+  it("RS-7: si la instancia YA tiene conexión (real) se REUTILIZA su phone_number_id y la restauración NO la toca", async () => {
+    const sql = crearSqlFalso();
+    sql.perfiles.push({ organization_id: ORG, enabled: false });
+    sql.metaCred.push({ id: "cred_real", organization_id: ORG, waba_id: "WABA_REAL", phone_number_id: "PN_REAL_0001", status: "connected" });
+
+    const estadoOriginal = await capturarEstadoOriginal(sql, ORG);
+    const mutaciones = await aplicarMutacionesHumo(sql, ORG, estadoOriginal, { llmBaseUrl: "http://127.0.0.1:llm-falso", token: "sk-smoke-abcd1234", encryptionKey: CLAVE });
+    expect(mutaciones.phoneNumberId).toBe("PN_REAL_0001"); // reutilizada
+    expect(mutaciones.credencialHumoCreada).toBe(false); // no se creó ninguna
+    expect(sql.metaCred).toHaveLength(1); // la fila real, intacta
+
+    await restaurarEstadoHumo(sql, ORG, estadoOriginal, mutaciones);
+    expect(sql.metaCred).toHaveLength(1); // la conexión REAL sigue ahí
+    expect(sql.metaCred[0].phone_number_id).toBe("PN_REAL_0001");
   });
 
   it("RS-6: borrarCampana2B elimina la campaña de humo con sus ítems/enlaces y no explota sin archivo", async () => {

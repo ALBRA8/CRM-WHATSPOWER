@@ -270,3 +270,18 @@ La BD desechable y el rol de prueba se eliminaron al terminar; ninguna base ni r
 | Workspace completo (Postgres real :5433, migraciones 38/38) | **exit=0** | `pnpm -r typecheck` 0 · `pnpm -r lint` 0 · `pnpm -r test`: contracts 49/49, **agent-runtime 723/723**, apps/web 157 archivos **1926/1926**, tenant 15/15, agent-gateway 11 passed \| 8 skipped · `pnpm -r build` 0 |
 | Arranque unificado (ecosistema completo) | **5/5 saludables · exit=0** | CRM :3000, QR :3002, 2A :3003, 2B :3004, **agent-runtime :3005** (`/api/v1/health` 200); boot real: `HMAC=configurado`, `bot API configurada`, `LLM crm_proxy`, `auth AGENT_API_KEY (dev+prod)`; dispatch firmado en vivo 200 ACK, firma adulterada 401, bearer malo 401; `--stop` libera los 5 puertos (verificación POSIX nueva) |
 | Vigías y fronteras | en verde | `test_contamination` 3/3 (albra_seed SIN marcadores de dominio); CRM sin cambios en `apps/web/src/server/*` ni en el grafo congelado (suite del CRM 1926/1926 lo confirma) |
+
+---
+
+## Cableado del ecosistema y smoke determinista (2026-12-04, D-048)
+
+| Verificación | Resultado | Evidencia |
+|---|---|---|
+| **Smoke del ecosistema** (`pnpm ecosistema:smoke`) | **OK (10 pasos)** | CRM + agent-runtime + 2A + 2B reales; respuesta IA con `ficha.zona=Chapinero`, `mover_etapa` → `SMOKE_AVANZAR`, `handoff_at=true`, compuertas de humano y de IA pausada, campaña 2B `SENT=0 · SKIPPED=1 · SKIPPED_NO_CONSENT` |
+| **`TENANT_MISMATCH`** | **desaparecido** | eco `organizationId: org_y61536kydlt73sxlus42` en `/api/bot/lock` y `/api/bot/consentimiento`; el arranque descubre la organización real y la usa en las credenciales de 2A/2B |
+| **401 del despacho** | **desaparecido** | despacho firmado de prueba → **ACK** del cerebro (3 arranques); `X-Signature` incorrecta → **401**; sin `Authorization` → **401** |
+| `/api/v1/health` del cerebro | `ok · runtime_ready` | 30 componentes registrados, `uptime` creciente |
+| CI de las PR del cableado | **success** | #6 `7bed8be` (run `47362073441`), #7 `21fea99` (run `47416814035`) |
+| Diagnóstico del bucle de herramientas | **el runtime correcto; el instrumento mal** | LLM falso instrumentado: llamada 1 `[system,user]` pide `guardar_ficha`; llamada 2 `[system,user,assistant,tool]` recibe `{"ok":true,…}` y produce el texto; `contact.ficha` escrito y mensaje `ai_generated=true` |
+
+**Entorno de la corrida:** PC de 7,5 GB de RAM con ~3 GB libres. Con la máquina cargada (0,4-0,6 GB libres) el mismo smoke daba 8-9/10 y 2B fue matado dos veces por falta de memoria: los fallos eran de tiempo (compilación de dev 10-48 s y `TIMEOUT_DEFAULT_MS = 2000` en el `CrmPort` de 2B), no de lógica.
