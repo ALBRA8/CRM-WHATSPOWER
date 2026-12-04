@@ -31,6 +31,8 @@ describe("generateSecrets", () => {
   it("genera justo los secretos que la documentación pedía con openssl, con la forma que exige el esquema", () => {
     const s = generateSecrets();
     expect(Object.keys(s).sort()).toEqual([
+      "AGENT_API_KEY",
+      "ALBRA_CRM_HMAC_SECRET",
       "BETTER_AUTH_SECRET",
       "BOT_API_KEY",
       "ENCRYPTION_KEY",
@@ -46,6 +48,11 @@ describe("generateSecrets", () => {
     expect(s.POSTGRES_PASSWORD).toMatch(/^[0-9a-f]{48}$/);
     // 2.0 — Firma el despacho al agente del compose: hex, en una cabecera.
     expect(s.BOT_API_KEY).toMatch(/^[0-9a-f]{64}$/);
+    // CONTRATOS_INTEGRACION §2 — los secretos DEDICADOS del contrato de
+    // despacho (Bearer + HMAC): hex, y NUNCA la BOT_API_KEY.
+    expect(s.AGENT_API_KEY).toMatch(/^[0-9a-f]{64}$/);
+    expect(s.ALBRA_CRM_HMAC_SECRET).toMatch(/^[0-9a-f]{64}$/);
+    expect(s.AGENT_API_KEY).not.toBe(s.BOT_API_KEY);
   });
 
   it("cada llamada produce valores distintos", () => {
@@ -113,6 +120,8 @@ describe("renderInitEnv sobre el .env.example real", () => {
       "ENCRYPTION_KEY",
       "META_WEBHOOK_VERIFY_TOKEN",
       "BOT_API_KEY",
+      "AGENT_API_KEY",
+      "ALBRA_CRM_HMAC_SECRET",
     ]);
     expect(r.set).toEqual({ DOMAIN: "localhost", APP_BASE_URL: "https://localhost" });
     const resumen = JSON.stringify({ generated: r.generated, set: r.set });

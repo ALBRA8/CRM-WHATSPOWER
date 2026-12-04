@@ -24,7 +24,8 @@ import { register_crm_execution_result_route } from "../../src/albra_specializat
 import { register_crm_provider_router } from "../../src/albra_specialization/crm/llm_provider.ts";
 import { MemoryManager } from "../../src/albra_seed/memory/manager.ts";
 import { cleanup_runtime, make_runtime } from "../helpers.ts";
-import { start_fake_crm, delivered_messages, type FakeCrmRequest } from "../helpers/fake_crm.ts";
+import { start_fake_crm, delivered_messages, fake_profile, type FakeCrmRequest } from "../helpers/fake_crm.ts";
+import { PROFILE_SIN_LLM_TTL_MS } from "../../src/albra_specialization/crm/bot_client.ts";
 
 const TOKEN = "test-token-XYZ";
 const HMAC_SECRET = "secreto-hidratacion";
@@ -137,7 +138,7 @@ describe("Turno hidratado: profile + context + LLM por el CRM + herramientas + e
       {
         tool_calls: [
           { id: "call-1", type: "function", function: { name: "guardar_ficha", arguments: '{"ficha":{"presupuesto":"500 USD"}}' } },
-          { id: "call-2", type: "function", function: { name: "mover_etapa", arguments: '{"stageId":"agendado"}' } },
+          { id: "call-2", type: "function", function: { name: "mover_etapa", arguments: '{"stage":"agendado"}' } },
         ],
       },
       { content: "Listo Camila, te agendé para revisar el plan. ¿Te sirve mañana a las 10?" },
@@ -191,7 +192,9 @@ describe("Turno hidratado: profile + context + LLM por el CRM + herramientas + e
     expect(ficha!.body).toEqual({ conversationId: event.conversation.id, ficha: { presupuesto: "500 USD" } });
     const stage = h.fake.requests.find((r) => r.method === "POST" && r.path === "/api/bot/stage");
     expect(stage).toBeDefined();
-    expect(stage!.body).toEqual({ leadId: "lead-1", stageId: "agendado" }); // validado contra nextStages
+    // Contrato del CRM (038): { conversationId, stage } — la etapa validada
+    // contra lead.nextStages del contexto, y la llamada va POR CONVERSACIÓN.
+    expect(stage!.body).toEqual({ conversationId: event.conversation.id, stage: "agendado" });
 
     // ---- Entrega final ------------------------------------------------------
     const mensajes = h.mensajes();
@@ -205,7 +208,7 @@ describe("Turno hidratado: profile + context + LLM por el CRM + herramientas + e
   it("mover_etapa con etapa NO permitida: error para el modelo, stage jamás se llama, turno entrega igual", async () => {
     const h = await fresh({ next_stages: ["agendado"] });
     h.fake.set_llm_script([
-      { tool_calls: [{ id: "call-x", type: "function", function: { name: "mover_etapa", arguments: '{"stageId":"ganado"}' } }] },
+      { tool_calls: [{ id: "call-x", type: "function", function: { name: "mover_etapa", arguments: '{"stage":"ganado"}' } }] },
       { content: "Aún no puedo marcar eso; sigue en negociación. ¿Te ayudo con la cita?" },
     ]);
     const event = make_event();
@@ -268,7 +271,25 @@ describe("Turno hidratado: profile + context + LLM por el CRM + herramientas + e
     const records = await memory.recall({ org_id: ORG, limit: 50 });
     const delivery = records.find((r) => r.metadata["phase"] === "dispatch_result");
     expect((delivery!.metadata["delivery"] as Record<string, unknown>)["reason"]).toBe("llm_not_configured");
-  }, 20_000);
+  }, 30_000);
+
+  it("la llave de IA recién configurada se usa EN SECONDS (el estado sin llave no se cachea 30 s)", async () => {
+    const h = await fresh({ llm_null: true });
+    // Turno 1: sin llave, aborta limpio y CACHA ese estado.
+    await h.dispatch(make_event());
+    await h.bridge.pending_work();
+    expect(h.llm_calls().length).toBe(0);
+
+    // El dueño configura la llave (el fake CRM pasa a publicar llm).
+    h.fake.set_profile(fake_profile({}));
+    // Antes del TTL corto el estado sigue cacheado; tras él, el turno usa la llave.
+    await new Promise((resolve) => setTimeout(resolve, PROFILE_SIN_LLM_TTL_MS + 1_000));
+    const ack2 = await h.dispatch(make_event());
+    expect(ack2.status).toBe(200);
+    await h.bridge.pending_work();
+    expect(h.llm_calls().length).toBeGreaterThan(0);
+    expect(h.mensajes().length).toBe(1);
+  }, 30_000);
 
   it("turno del Laboratorio (conversation.test=true): hidratación por conversationId y entrega normal", async () => {
     const h = await fresh();

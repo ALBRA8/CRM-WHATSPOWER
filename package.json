@@ -17,6 +17,7 @@
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "ecosistema:start": "node scripts/arrancar-ecosistema.mjs",
-    "ecosistema:stop": "node scripts/arrancar-ecosistema.mjs --stop"
+    "ecosistema:stop": "node scripts/arrancar-ecosistema.mjs --stop",
+    "ecosistema:smoke": "node scripts/ecosistema-smoke.mjs"
   }
 }

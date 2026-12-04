@@ -550,7 +550,7 @@ export function checkDispatch(
     return {
       status: "ok",
       label,
-      detail: `el CRM le despacha cada turno a ${config.host}, firmado con BOT_API_KEY; el agente incluido queda en silencio`,
+      detail: `el CRM le despacha cada turno a ${config.host}, firmado con AGENT_API_KEY + ALBRA_CRM_HMAC_SECRET (contrato §2); el agente incluido queda en silencio`,
     };
   }
   if (config.problem === "url") {
@@ -565,8 +565,8 @@ export function checkDispatch(
     return {
       status: "warn",
       label,
-      detail: `apunta a ${config.host}, pero falta BOT_API_KEY (mínimo 16 caracteres): el despacho queda INACTIVO`,
-      fix: "en .env: BOT_API_KEY=$(openssl rand -base64 32), y la misma llave en tu cerebro",
+      detail: `apunta a ${config.host}, pero faltan AGENT_API_KEY y ALBRA_CRM_HMAC_SECRET (mínimo 16 caracteres cada uno): el despacho queda INACTIVO`,
+      fix: "en .env: AGENT_API_KEY=$(openssl rand -hex 32) y ALBRA_CRM_HMAC_SECRET=$(openssl rand -hex 32); `pnpm init-env` los genera, y el puente de AGENTE-GENERAL verifica con los mismos",
     };
   }
   return {

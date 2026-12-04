@@ -76,7 +76,8 @@ beforeEach(() => {
   getBrainHealth.mockReset();
   vi.stubEnv("BRAIN_DISPATCH_URL", "");
   vi.stubEnv("BRAIN_HEALTH_URL", "");
-  vi.stubEnv("BOT_API_KEY", "");
+  vi.stubEnv("AGENT_API_KEY", "");
+  vi.stubEnv("ALBRA_CRM_HMAC_SECRET", "");
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -138,26 +139,30 @@ describe("PUT /api/agent/profile {enabled}", () => {
     expect(updates).toHaveLength(0);
   });
 
-  it("sin BOT_API_KEY → 409 que lo dice", async () => {
+  it("sin AGENT_API_KEY / ALBRA_CRM_HMAC_SECRET → 409 que lo dice", async () => {
     vi.stubEnv("BRAIN_DISPATCH_URL", "http://agente:8000/crm/dispatch");
     const res = await encender(true);
     expect(res.status).toBe(409);
-    expect((await res.json()).error.message).toMatch(/BOT_API_KEY/);
+    const mensaje = (await res.json()).error.message as string;
+    expect(mensaje).toMatch(/AGENT_API_KEY/);
+    expect(mensaje).toMatch(/ALBRA_CRM_HMAC_SECRET/);
   });
 
   it("configurado pero el /health no contesta → 409", async () => {
     vi.stubEnv("BRAIN_DISPATCH_URL", "http://agente:8000/crm/dispatch");
-    vi.stubEnv("BOT_API_KEY", LLAVE);
+    vi.stubEnv("AGENT_API_KEY", LLAVE);
+    vi.stubEnv("ALBRA_CRM_HMAC_SECRET", LLAVE);
     getBrainHealth.mockResolvedValue({ reachable: false, host: "agente:8000", checkedAt: "", problem: "network" });
     const res = await encender(true);
     expect(res.status).toBe(409);
     expect((await res.json()).error.message).toMatch(/no contesta/);
-    expect(getBrainHealth).toHaveBeenCalledWith("http://agente:8000/health");
+    expect(getBrainHealth).toHaveBeenCalledWith("http://agente:8000/api/v1/health");
   });
 
   it("configurado y sano → se enciende", async () => {
     vi.stubEnv("BRAIN_DISPATCH_URL", "http://agente:8000/crm/dispatch");
-    vi.stubEnv("BOT_API_KEY", LLAVE);
+    vi.stubEnv("AGENT_API_KEY", LLAVE);
+    vi.stubEnv("ALBRA_CRM_HMAC_SECRET", LLAVE);
     getBrainHealth.mockResolvedValue({ reachable: true, host: "agente:8000", checkedAt: "" });
     const res = await encender(true);
     expect(res.status).toBe(200);

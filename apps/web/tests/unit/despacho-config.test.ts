@@ -15,34 +15,51 @@ import { BACKOFF_MS, MAX_INTENTOS, esperaDeReintento } from "@/server/agents/dis
  */
 
 const LLAVE = "k".repeat(32);
+const HMAC = "h".repeat(32);
+
+/** El entorno activo mínimo del contrato: URL + los DOS secretos dedicados. */
+const CONTRATO = {
+  BRAIN_DISPATCH_URL: "http://agente:8000/crm/dispatch",
+  AGENT_API_KEY: LLAVE,
+  ALBRA_CRM_HMAC_SECRET: HMAC,
+};
 
 describe("leerConfigDespacho", () => {
   it("sin variable: inactivo y sin problema (la instancia no despacha)", () => {
     expect(leerConfigDespacho({})).toEqual({ active: false, host: null, problem: null });
-    expect(leerConfigDespacho({ BRAIN_DISPATCH_URL: "   ", BOT_API_KEY: LLAVE })).toEqual({
+    expect(leerConfigDespacho({ BRAIN_DISPATCH_URL: "   ", AGENT_API_KEY: LLAVE, ALBRA_CRM_HMAC_SECRET: HMAC })).toEqual({
       active: false,
       host: null,
       problem: null,
     });
   });
 
-  it("URL interna + llave: activo, y es válida aunque no sea pública", () => {
-    const c = leerConfigDespacho({
-      BRAIN_DISPATCH_URL: "http://agente:8000/crm/dispatch",
-      BOT_API_KEY: LLAVE,
-    });
+  it("URL interna + los dos secretos del contrato: activo, y es válida aunque no sea pública", () => {
+    const c = leerConfigDespacho(CONTRATO);
     expect(c).toEqual({
       active: true,
       url: "http://agente:8000/crm/dispatch",
       host: "agente:8000",
-      secret: LLAVE,
+      secret: HMAC,
+      bearer: LLAVE,
     });
+  });
+
+  it("la BOT_API_KEY NO sirve para firmar el despacho (secreto dedicado, CONTRATOS_INTEGRACION §2)", () => {
+    // El cableado roto que la prueba general del PC encontró: con solo la
+    // llave del bot el despacho queda inactivo, nunca activo a medias.
+    const soloBot = leerConfigDespacho({
+      BRAIN_DISPATCH_URL: "http://127.0.0.1:3005/crm/dispatch",
+      BOT_API_KEY: LLAVE,
+    });
+    expect(soloBot).toEqual({ active: false, host: "127.0.0.1:3005", problem: "sin_llave" });
   });
 
   it("https público también", () => {
     const c = leerConfigDespacho({
       BRAIN_DISPATCH_URL: " https://agente.ejemplo.com/whatspower/dispatch ",
-      BOT_API_KEY: LLAVE,
+      AGENT_API_KEY: LLAVE,
+      ALBRA_CRM_HMAC_SECRET: HMAC,
     });
     expect(c.active).toBe(true);
     expect(c.host).toBe("agente.ejemplo.com");
@@ -51,36 +68,36 @@ describe("leerConfigDespacho", () => {
   it.each(["agente:8000/whatspower/dispatch", "no es una url", "ftp://agente/whatspower", "file:///etc/passwd"])(
     "%s → problema de URL, inactivo",
     (url) => {
-      const c = leerConfigDespacho({ BRAIN_DISPATCH_URL: url, BOT_API_KEY: LLAVE });
+      const c = leerConfigDespacho({ ...CONTRATO, BRAIN_DISPATCH_URL: url });
       expect(c).toMatchObject({ active: false, problem: "url" });
     }
   );
 
   it("usuario y clave en la URL → problema de URL (el despacho ya va firmado)", () => {
     const c = leerConfigDespacho({
+      ...CONTRATO,
       BRAIN_DISPATCH_URL: "https://user:secreto@agente.ejemplo.com/whatspower/dispatch",
-      BOT_API_KEY: LLAVE,
     });
     expect(c).toEqual({ active: false, host: "agente.ejemplo.com", problem: "url" });
     expect(JSON.stringify(c)).not.toContain("secreto");
   });
 
-  it("sin BOT_API_KEY, o corta → sin_llave, inactivo, y solo sale el host", () => {
+  it("sin AGENT_API_KEY, sin ALBRA_CRM_HMAC_SECRET, o cortos → sin_llave, inactivo, y solo sale el host", () => {
     const sin = leerConfigDespacho({ BRAIN_DISPATCH_URL: "http://agente:8000/crm/dispatch?t=abc" });
     expect(sin).toEqual({ active: false, host: "agente:8000", problem: "sin_llave" });
-    const corta = leerConfigDespacho({
-      BRAIN_DISPATCH_URL: "http://agente:8000/crm/dispatch",
-      BOT_API_KEY: "corta",
-    });
-    expect(corta).toMatchObject({ active: false, problem: "sin_llave" });
+    const sinBearer = leerConfigDespacho({ ...CONTRATO, AGENT_API_KEY: undefined });
+    expect(sinBearer).toMatchObject({ active: false, problem: "sin_llave" });
+    const sinHmac = leerConfigDespacho({ ...CONTRATO, ALBRA_CRM_HMAC_SECRET: undefined });
+    expect(sinHmac).toMatchObject({ active: false, problem: "sin_llave" });
+    const corto = leerConfigDespacho({ ...CONTRATO, AGENT_API_KEY: "corta" });
+    expect(corto).toMatchObject({ active: false, problem: "sin_llave" });
+    const hmacCorto = leerConfigDespacho({ ...CONTRATO, ALBRA_CRM_HMAC_SECRET: "corta" });
+    expect(hmacCorto).toMatchObject({ active: false, problem: "sin_llave" });
   });
 });
 
 describe("dispatchDto — lo que ve la tarjeta", () => {
-  const activo = leerConfigDespacho({
-    BRAIN_DISPATCH_URL: "http://agente:8000/crm/dispatch",
-    BOT_API_KEY: LLAVE,
-  });
+  const activo = leerConfigDespacho(CONTRATO);
   const sinHechos = { lastDeliveredAt: null, lastFailure: null, pending: 0 };
 
   it("sin variable, es exactamente SIN_DESPACHO", () => {
@@ -187,23 +204,25 @@ describe("pnpm doctor — la línea del despacho", () => {
     expect(checkDispatch({}).status).toBe("skip");
   });
 
-  it("activo: ✓ con el host, sin la ruta ni la llave", () => {
+  it("activo: ✓ con el host, sin la ruta ni las llaves", () => {
     const r = checkDispatch({
+      ...CONTRATO,
       BRAIN_DISPATCH_URL: "http://agente:8000/crm/dispatch?t=secreto",
-      BOT_API_KEY: LLAVE,
     });
     expect(r.status).toBe("ok");
     expect(r.detail).toContain("agente:8000");
     expect(JSON.stringify(r)).not.toContain("secreto");
     expect(JSON.stringify(r)).not.toContain(LLAVE);
+    expect(JSON.stringify(r)).not.toContain(HMAC);
   });
 
   it("mal puesta: aviso con el arreglo, nunca una ✗ (el CRM funciona igual)", () => {
-    const url = checkDispatch({ BRAIN_DISPATCH_URL: "agente:8000", BOT_API_KEY: LLAVE });
+    const url = checkDispatch({ ...CONTRATO, BRAIN_DISPATCH_URL: "agente:8000" });
     expect(url.status).toBe("warn");
     expect(url.fix).toContain("BRAIN_DISPATCH_URL=");
     const llave = checkDispatch({ BRAIN_DISPATCH_URL: "http://agente:8000/crm/dispatch" });
     expect(llave.status).toBe("warn");
-    expect(llave.fix).toContain("BOT_API_KEY=");
+    expect(llave.fix).toContain("AGENT_API_KEY=");
+    expect(llave.fix).toContain("ALBRA_CRM_HMAC_SECRET=");
   });
 });

@@ -106,7 +106,7 @@ async function problemaDelCerebro(): Promise<string | null> {
   const despacho = leerConfigDespacho();
   if (!despacho.active) {
     return despacho.problem === "sin_llave"
-      ? "Falta BOT_API_KEY: sin ella el CRM no puede despacharle a tu agente."
+      ? "Faltan AGENT_API_KEY y ALBRA_CRM_HMAC_SECRET: sin ellos el CRM no puede despacharle a tu agente."
       : despacho.problem === "url"
         ? "BRAIN_DISPATCH_URL no es una dirección válida."
         : "No hay un agente conectado. Conéctalo (BRAIN_DISPATCH_URL) y vuelve a encenderlo.";

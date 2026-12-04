@@ -73,7 +73,7 @@ export const POST = conSesion(async (session, req: Request) => {
       {
         error: {
           code: r.code,
-          message: `${r.detalle} Se conecta en el despliegue con BRAIN_DISPATCH_URL y BOT_API_KEY.`,
+          message: `${r.detalle} Se conecta en el despliegue con BRAIN_DISPATCH_URL, AGENT_API_KEY y ALBRA_CRM_HMAC_SECRET.`,
           enlaces: [{ titulo: "Cómo conectar tu agente (AGENTE-GENERAL u otro)", url: GUIA_DEL_PAR }],
         },
       },

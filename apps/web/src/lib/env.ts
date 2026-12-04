@@ -91,8 +91,16 @@ export const envSchema = z.object({
   RED_DE_SEGURIDAD_MS: z.coerce.number().int().min(0).default(60_000),
   WA_MOCK_ENABLED: z.string().optional(),
   // API key de un cerebro externo que conduzca la conversación por /api/bot/*.
-  // Sin ella, toda esa superficie responde 401.
+  // Sin ella, toda esa superficie responde 401. Es la llave de la DIRECCIÓN
+  // Agente → CRM (CONTRATOS_INTEGRACION §2); la del despacho CRM → agente son
+  // AGENT_API_KEY y ALBRA_CRM_HMAC_SECRET, más abajo.
   BOT_API_KEY: z.string().optional(),
+  // 021/CONTRATOS_INTEGRACION §2 — secretos DEDICADOS del contrato de despacho
+  // (CRM → AGENTE-GENERAL): Bearer + HMAC. `pnpm init-env` los genera. Son
+  // distintos de BOT_API_KEY: usar la llave del bot para firmar el despacho es
+  // el cableado roto que el puente rechaza con 401.
+  AGENT_API_KEY: z.string().optional(),
+  ALBRA_CRM_HMAC_SECRET: z.string().optional(),
   // «Quién responde a tus clientes»: el /health del cerebro externo (AGENTE-GENERAL),
   // consultado desde el servidor. Ej.: http://agente:8000/api/v1/health (alias de la
   // red de Coolify). Sin ella, la tarjeta del Agente no pregunta a nadie.
@@ -102,10 +110,11 @@ export const envSchema = z.object({
   // configuración y lo demás sigue funcionando (server/bot/status.ts).
   BRAIN_HEALTH_URL: z.string().optional(),
   // 021: a dónde le despacha el CRM cada turno al cerebro externo. Ej.:
-  // http://agente:8000/crm/dispatch. Con ella, `BOT_API_KEY` y el interruptor
-  // del Agente encendido, contesta el cerebro (036). Tampoco se valida aquí,
-  // por lo mismo que la de arriba: mal escrita, el despacho queda inactivo y
-  // la tarjeta lo dice (server/brains/config.ts).
+  // http://127.0.0.1:3005/crm/dispatch. Con ella, los secretos del contrato
+  // (AGENT_API_KEY + ALBRA_CRM_HMAC_SECRET) y el interruptor del Agente
+  // encendido, contesta el cerebro (036). Tampoco se valida aquí, por lo
+  // mismo que la de arriba: mal escrita, el despacho queda inactivo y la
+  // tarjeta lo dice (server/agents/brains/config.ts).
   BRAIN_DISPATCH_URL: z.string().optional(),
   // 008: volumen local de adjuntos. Es el camino por defecto y el de respaldo
   // del bucket (037).

@@ -1,11 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { createHmac } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
 import {
   armarEvento,
   clasificarRespuesta,
+  envolverEvento,
   firmaValida,
+  firmarContrato,
   firmarCuerpo,
   nombresDeTarjetas,
   ubicacionDe,
+  CABECERA_CONTRATO_FIRMA,
+  CABECERA_CONTRATO_ORG,
+  CABECERA_CONTRATO_TIMESTAMP,
   CABECERA_DISPATCH,
   CABECERA_EVENTO,
   CABECERA_FIRMA,
@@ -16,12 +22,13 @@ import { entregar } from "@/server/agents/brains/deliver";
 /**
  * 021 — El contrato del despacho, fijado byte a byte.
  *
- * Lo que se protege: que el JSON que el CRM firma sea EXACTAMENTE este. Un
- * cerebro verifica la firma sobre el cuerpo crudo, así que reordenar una clave
- * o cambiar cómo se serializa una fecha rompe todas las instalaciones a la
- * vez, con un 401 mudo. La prueba gemela vive en el repo del cerebro
- * (AGENTE-GENERAL) con este mismo cuerpo y esta misma firma: cambiar un lado sin el
- * otro rompe una prueba, no una instalación.
+ * El EVENTO INTERNO (`armarEvento`) se serializa EXACTAMENTE así; lo que
+ * cruza la red es su envoltorio del CONTRATO ESTÁNDAR (`envolverEvento`,
+ * CONTRATOS_INTEGRACION §4), firmado con la fórmula del puente
+ * (`firmarContrato`). Un cerebro verifica la firma sobre el cuerpo crudo, así
+ * que reordenar una clave o cambiar cómo se serializa una fecha rompe todas
+ * las instalaciones a la vez, con un 401 mudo. La prueba gemela del puente
+ * vive en `services/agent-runtime/tests/integration/` con el mismo esquema.
  */
 
 const SECRETO = "llave-de-prueba-del-contrato-0001";
@@ -290,10 +297,61 @@ describe("qué entiende el CRM de la respuesta del cerebro", () => {
   });
 });
 
-describe("entregar — el POST firmado", () => {
-  const destino = { url: "http://agente:8000/crm/dispatch", secret: SECRETO };
+describe("CONTRATO ESTÁNDAR — el envoltorio que cruza la red (§4)", () => {
+  it("el cuerpo del contrato es exactamente este (envolverEvento)", () => {
+    const cuerpo = envolverEvento(evento(), { ahora: new Date("2026-10-08T05:10:12.000Z") });
+    expect(JSON.stringify(cuerpo)).toBe(
+      '{"event":"conversation.turn.received","event_id":"dsp_prueba0000000000001",' +
+      '"conversation":{"id":"cv_prueba","channel":"whatsapp","test":false},' +
+      '"contact":{"id":"ct_prueba","identity":"5215512345678","name":"Ana Pérez"},' +
+      '"organization":{"id":"org_prueba","agentId":"org:org_prueba","timezone":"America/Bogota","locale":"es"},' +
+      '"messageIds":["msg_1","msg_2"],' +
+      '"turn":{"text":"hola, ¿tienen el modelo azul?","media":["1234567890"],"sinceLastReplyMs":1000},' +
+      '"capabilities":{"booking":true,"stageMoves":[],"windowOpenUntil":"2026-10-09T05:10:11.000Z"}}'
+    );
+  });
 
-  it("manda el cuerpo que firma, con las cabeceras del contrato y sin seguir redirecciones", async () => {
+  it("el event_id es el id del despacho (el 409 dispatch_superado lo caza por él)", () => {
+    const cuerpo = envolverEvento(evento());
+    expect(cuerpo.event_id).toBe("dsp_prueba0000000000001");
+    expect(cuerpo.messageIds).toEqual(["msg_1", "msg_2"]);
+  });
+
+  it("una conversación del Laboratorio viaja con test: true, y sin ventana la época cierra", () => {
+    const e = armarEvento({
+      ...datosMinimos(),
+      conversation: { ...datosMinimos().conversation, test: true, windowExpiresAt: null },
+    });
+    const cuerpo = envolverEvento(e);
+    expect(cuerpo.conversation.test).toBe(true);
+    expect(cuerpo.capabilities.windowOpenUntil).toBe("1970-01-01T00:00:00.000Z");
+  });
+});
+
+describe("firmarContrato — la fórmula del puente (HMAC cuerpo + X-Timestamp)", () => {
+  it("firma byte a byte como la verifica AGENTE-GENERAL (hex, sin prefijo)", () => {
+    // Espejo de compute_dispatch_signature del puente (bridge.ts): el mismo
+    // cálculo a mano aquí congela la fórmula compartida.
+    const ts = "1760000000";
+    const esperada = createHmac("sha256", SECRETO)
+      .update(Buffer.concat([Buffer.from(CUERPO, "utf8"), Buffer.from(ts, "utf8")]))
+      .digest("hex");
+    expect(firmarContrato(CUERPO, SECRETO, ts)).toBe(esperada);
+    expect(firmarContrato(CUERPO, SECRETO, ts)).not.toContain("sha256=");
+    // Un cuerpo distinto o un secreto distinto no firman igual.
+    expect(firmarContrato(CUERPO + " ", SECRETO, ts)).not.toBe(esperada);
+    expect(firmarContrato(CUERPO, SECRETO + "x", ts)).not.toBe(esperada);
+  });
+});
+
+describe("entregar — el POST firmado con el contrato estándar", () => {
+  const destino = { url: "http://agente:8000/crm/dispatch", secret: SECRETO, bearer: "ak_bearer_0001" };
+
+  it("manda el envoltorio del contrato, firmado con Bearer + HMAC + X-Timestamp + X-Org-Id, sin seguir redirecciones", async () => {
+    // Reloj congelado: el cuerpo lleva sinceLastReplyMs y la firma viaja con
+    // el X-Timestamp de ESTE momento (byte a byte verificable).
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-08T05:10:12.000Z"));
     const llamadas: { url: string; init: RequestInit }[] = [];
     const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
       llamadas.push({ url: String(url), init: init ?? {} });
@@ -308,19 +366,30 @@ describe("entregar — el POST firmado", () => {
     expect(url).toBe(destino.url);
     expect(init.method).toBe("POST");
     expect(init.redirect).toBe("manual");
-    expect(init.body).toBe(CUERPO);
+    // El cuerpo es el CONTRATO ESTÁNDAR, no el evento interno.
+    expect(init.body).toBe(JSON.stringify(envolverEvento(evento())));
     const headers = init.headers as Record<string, string>;
-    expect(headers[CABECERA_FIRMA]).toBe(FIRMA);
-    expect(headers[CABECERA_DISPATCH]).toBe("dsp_prueba0000000000001");
-    expect(headers[CABECERA_ORG]).toBe("mi-negocio");
+    const cuerpo = String(init.body);
+    const ts = headers[CABECERA_CONTRATO_TIMESTAMP] ?? "";
+    // Unix en segundos, y la firma reproduce la fórmula del puente sobre ESE ts.
+    expect(ts).toMatch(/^\d{10}$/);
+    expect(headers[CABECERA_CONTRATO_FIRMA]).toBe(firmarContrato(cuerpo, SECRETO, ts));
+    expect(headers["authorization"]).toBe("Bearer ak_bearer_0001");
+    // El eco de organización es el ID (el slug NO vale: el puente compara el id).
+    expect(headers[CABECERA_CONTRATO_ORG]).toBe("org_prueba");
+    // Las cabeceras del esquema anterior ya no viajan en el turno.
+    expect(headers[CABECERA_FIRMA]).toBeUndefined();
+    expect(headers[CABECERA_DISPATCH]).toBeUndefined();
+    expect(headers[CABECERA_ORG]).toBeUndefined();
     expect(headers[CABECERA_EVENTO]).toBeUndefined();
     expect(headers["content-type"]).toBe("application/json");
+    vi.useRealTimers();
   });
 
   it("sin slug, la cabecera de organización lleva el id", async () => {
     let cabecera = "";
     const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
-      cabecera = (init?.headers as Record<string, string>)[CABECERA_ORG] ?? "";
+      cabecera = (init?.headers as Record<string, string>)[CABECERA_CONTRATO_ORG] ?? "";
       return new Response(null, { status: 200 });
     }) as typeof fetch;
     await entregar(armarEvento(datosMinimos()), destino, { fetchImpl });

@@ -57,12 +57,26 @@ export interface CrmContext {
   };
   /** Campo defensivo: algunos despliegues lo exponen; el CRM real usa aiEnabled. */
   humanActive?: boolean;
-  lead: { id: string; stageName: string; nextStages: string[] } | null;
+  /**
+   * `nextStages` tal como lo publica el CRM: objetos `{ id, name }` (el nombre
+   * es lo que el modelo lee; el id lo acepta la ruta). Un CRM que publicara
+   * strings puros se normaliza a `{ id, name }`.
+   */
+  lead: { id: string; stageName: string; nextStages: { id: string; name: string }[] } | null;
   adOrigen?: Record<string, unknown> | null;
   booking?: Record<string, unknown> | null;
 }
 
 export const PROFILE_CACHE_TTL_MS = 30_000;
+/**
+ * TTL CORTO para el estado «sin llave de IA» (`llm: null`): el negocio pone la
+ * llave en Ajustes → IA y espera que el agente la use en segundos, no tras
+ * medio minuto; y una instalación que arranca ANTES de configurar la llave
+ * (el arranque unificado despacha su turno de cableado antes de que el smoke
+ * ponga la credencial) no debe quedar envenenada media lectura. El perfil
+ * EDITABLE se cachea 30 s; la AUSENCIA de llave, solo unos segundos.
+ */
+export const PROFILE_SIN_LLM_TTL_MS = 5_000;
 /** Máximo de iteraciones del bucle de tool-calling por turno. */
 export const MAX_TOOL_ITERATIONS = 6;
 
@@ -132,7 +146,9 @@ export class CrmBotClient {
    */
   async hydrated_profile(org_id: string): Promise<CrmProfile | null> {
     const cached = this.profiles.get(org_id);
-    if (cached && Date.now() - cached.at < PROFILE_CACHE_TTL_MS) {
+    // El estado «sin llave de IA» caduca EN SECONDS (ver PROFILE_SIN_LLM_TTL_MS):
+    // el dueño configura la llave y el agente la usa sin esperar el TTL largo.
+    if (cached && Date.now() - cached.at < (cached.profile.llm ? PROFILE_CACHE_TTL_MS : PROFILE_SIN_LLM_TTL_MS)) {
       return cached.profile;
     }
     const { status, json } = await this.request("GET", "/api/bot/profile", org_id);
@@ -214,8 +230,24 @@ export class CrmBotClient {
           ? {
               id: String(profile_record(lead_raw)["id"] ?? ""),
               stageName: String(profile_record(lead_raw)["stageName"] ?? ""),
+              // El CRM publica objetos `{ id, name }` (el nombre va al prompt,
+              // el id lo acepta `POST /api/bot/stage`); un string puro se
+              // normaliza a los dos.
               nextStages: Array.isArray(profile_record(lead_raw)["nextStages"])
-                ? (profile_record(lead_raw)["nextStages"] as string[]).filter((s) => typeof s === "string")
+                ? (profile_record(lead_raw)["nextStages"] as unknown[])
+                    .map((s) => {
+                      if (typeof s === "string") return { id: s, name: s };
+                      if (s && typeof s === "object") {
+                        const r = s as Record<string, unknown>;
+                        const id = typeof r["id"] === "string" ? r["id"] : null;
+                        const name = typeof r["name"] === "string" ? r["name"] : null;
+                        if (id && name) return { id, name };
+                        if (id) return { id, name: id };
+                        if (name) return { id: name, name };
+                      }
+                      return null;
+                    })
+                    .filter((s): s is { id: string; name: string } => s !== null)
                 : [],
             }
           : null,
@@ -248,11 +280,16 @@ export class CrmBotClient {
     return outcome_of(status, json, "guardar_ficha");
   }
 
-  /** POST /api/bot/stage — avanzar el lead (solo adelante; 409 si no permitido). */
-  async mover_etapa(org_id: string, lead_id: string, stage_id: string): Promise<ToolOutcome> {
+  /**
+   * POST /api/bot/stage — avanzar el lead (solo adelante; 422 etapa
+   * desconocida, 409 si no permitido). El contrato del CRM pide
+   * `{ conversationId, stage }` — la etapa POR SU NOMBRE (como viene en
+   * `lead.nextStages` del contexto) o su id.
+   */
+  async mover_etapa(org_id: string, conversation_id: string, stage: string): Promise<ToolOutcome> {
     const { status, json } = await this.request("POST", "/api/bot/stage", org_id, {
-      leadId: lead_id,
-      stageId: stage_id,
+      conversationId: conversation_id,
+      stage,
     });
     return outcome_of(status, json, "mover_etapa");
   }
@@ -326,9 +363,9 @@ export function build_tool_specs(tools: readonly string[]): ProviderToolSpec[] {
         parameters: {
           type: "object",
           properties: {
-            stageId: { type: "string", description: "Etapa destino; debe estar en lead.nextStages del contexto" },
+            stage: { type: "string", description: "Etapa destino: el nombre (o el id) tal como viene en lead.nextStages del contexto" },
           },
-          required: ["stageId"],
+          required: ["stage"],
         },
       },
     });
@@ -406,8 +443,10 @@ export function build_system_prompt(profile: CrmProfile, context: CrmContext): s
   );
   if (context.lead) {
     partes.push(
-      `Lead en etapa "${context.lead.stageName}". Etapas a las que puedes avanzarlo (mover_etapa): ` +
-        (context.lead.nextStages.length > 0 ? context.lead.nextStages.join(", ") : "(ninguna)"),
+      `Lead en etapa "${context.lead.stageName}". Etapas a las que puedes avanzarlo con mover_etapa (stage = el nombre o el id): ` +
+        (context.lead.nextStages.length > 0
+          ? context.lead.nextStages.map((s) => `${s.name} (${s.id})`).join(", ")
+          : "(ninguna)"),
     );
   } else {
     partes.push("Sin lead asociado todavía.");

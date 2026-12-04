@@ -5,8 +5,12 @@ import {
   armarEvento,
   capacidadesDelCrm,
   clasificarRespuesta,
+  envolverEvento,
+  firmarContrato,
   firmarCuerpo,
-  CABECERA_DISPATCH,
+  CABECERA_CONTRATO_FIRMA,
+  CABECERA_CONTRATO_ORG,
+  CABECERA_CONTRATO_TIMESTAMP,
   CABECERA_EVENTO,
   CABECERA_FIRMA,
   CABECERA_ORG,
@@ -287,7 +291,15 @@ export async function construirEvento(
 }
 
 /**
- * El POST firmado.
+ * El POST firmado con el CONTRATO ESTÁNDAR (CONTRATOS_INTEGRACION §2/§4):
+ *
+ *   Authorization: Bearer AGENT_API_KEY
+ *   X-Signature:   HMAC-SHA256(cuerpo + X-Timestamp, ALBRA_CRM_HMAC_SECRET)
+ *   X-Timestamp:   unix en segundos (el receptor tolera ±300 s)
+ *   X-Org-Id:      organization.id (eco exacto; el slug NO vale aquí)
+ *
+ * El cuerpo es el envoltorio `conversation.turn.received` (`envolverEvento`) —
+ * la única forma que el puente acepta (422 con cualquier otra).
  *
  * Se serializa UNA vez y se firma ese string: firmar un objeto re-serializado
  * produciría una firma que el otro lado no puede reproducir. No se siguen
@@ -296,10 +308,11 @@ export async function construirEvento(
  */
 export async function entregar(
   evento: EventoDespacho,
-  destino: { url: string; secret: string },
+  destino: { url: string; secret: string; bearer: string },
   opts: { timeoutMs?: number; fetchImpl?: typeof fetch } = {}
 ): Promise<ResultadoEntrega> {
-  const cuerpo = JSON.stringify(evento);
+  const cuerpo = JSON.stringify(envolverEvento(evento));
+  const timestamp = String(Math.floor(Date.now() / 1000));
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(),
@@ -310,9 +323,10 @@ export async function entregar(
       method: "POST",
       headers: {
         "content-type": "application/json",
-        [CABECERA_FIRMA]: firmarCuerpo(cuerpo, destino.secret),
-        [CABECERA_DISPATCH]: evento.dispatchId,
-        [CABECERA_ORG]: evento.organization.slug ?? evento.organization.id,
+        authorization: `Bearer ${destino.bearer}`,
+        [CABECERA_CONTRATO_FIRMA]: firmarContrato(cuerpo, destino.secret, timestamp),
+        [CABECERA_CONTRATO_TIMESTAMP]: timestamp,
+        [CABECERA_CONTRATO_ORG]: evento.organization.id,
       },
       redirect: "manual",
       cache: "no-store",
