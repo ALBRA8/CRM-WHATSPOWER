@@ -80,7 +80,11 @@ const idDe = (prefijo) => `${prefijo}_smoke_${nano()}`
 
 async function salud(url) {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(2000) })
+    // 2 s era demasiado para un equipo con poca RAM: con el CRM en dev
+    // compilando o el disco ocupado, /api/health tarda 1,6-6 s y el smoke
+    // declaraba «caído» un servicio que estaba perfectamente vivo. Un falso
+    // negativo aquí invalida toda la prueba, así que se da margen.
+    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) })
     return res.ok
   } catch {
     return false
@@ -208,7 +212,9 @@ async function main() {
   try {
     const res = await fetch(`http://127.0.0.1:${PUERTO_CRM}/api/bot/lock?contacto=smoke-descubrimiento-org`, {
       headers: { 'x-api-key': envCrm.BOT_API_KEY },
-      signal: AbortSignal.timeout(5000),
+      // Igual que el probe de salud: en dev la primera llamada compila la ruta
+      // (20-45 s en un equipo lento) y 5 s convertían eso en «sin organización».
+      signal: AbortSignal.timeout(60_000),
     })
     if (res.ok) {
       const body = await res.json()
@@ -229,6 +235,15 @@ async function main() {
   const llm = await arrancarLlmFalso()
   const token = `sk-smoke-${nano()}`
   const enc = cifrarToken(envCrm.ENCRYPTION_KEY, token)
+  // Higiene: una corrida anterior interrumpida pudo dejar su conexión de humo.
+  // Se reconoce por su marca (SMOKE_WABA / smoke_pn_) y no toca ninguna real.
+  await sql`DELETE FROM meta_credentials WHERE organization_id = ${orgId} AND (waba_id = 'SMOKE_WABA' OR phone_number_id LIKE 'smoke_pn_%')`
+  // La credencial de IA se sustituye por el LLM falso… y se DEVUELVE al final
+  // (o se borra si la instancia no tenía ninguna): el smoke no es dueño de la
+  // configuración del negocio.
+  const [iaPrevia] = await sql`
+    SELECT * FROM ai_credentials WHERE organization_id = ${orgId} LIMIT 1
+  `
   await sql`
     INSERT INTO ai_credentials (id, organization_id, provider, base_url, model, token_cipher, token_iv, token_tag, token_last4, status, updated_at)
     VALUES (${idDe('aicred')}, ${orgId}, 'openai_compatible', ${llm.base_url}, 'smoke-model', ${enc.cipher}, ${enc.iv}, ${enc.tag}, ${token.slice(-4)}, 'active', now())
@@ -240,14 +255,34 @@ async function main() {
   paso('1. LLM falso arriba y la credencial de IA de la organización apunta a él ( temporal, Ajustes → IA)', true, llm.base_url)
 
   // Conexión de WhatsApp simulada: el webhook enruta por phone_number_id.
-  const phoneNumberId = `smoke_pn_${nano()}`
-  const tokenEnc = cifrarToken(envCrm.ENCRYPTION_KEY, token)
-  await sql`
-    INSERT INTO meta_credentials (id, organization_id, waba_id, phone_number_id, display_phone_number, token_cipher, token_iv, token_tag, status)
-    VALUES (${idDe('cred')}, ${orgId}, 'SMOKE_WABA', ${phoneNumberId}, '5215599990000', ${tokenEnc.cipher}, ${tokenEnc.iv}, ${tokenEnc.tag}, 'connected')
-    ON CONFLICT (phone_number_id) DO NOTHING
+  //
+  // NO es destructivo: si la instancia ya tiene un número conectado (real), se
+  // REUTILIZA su phone_number_id y no se toca la fila. Con el arranque en --dev,
+  // `META_GRAPH_BASE_URL` ya apunta al mock del CRM, así que el envío sale igual
+  // por el simulador. Solo en una instancia sin conexión se crea una de humo, y
+  // en ese caso se borra al terminar.
+  const [existente] = await sql`
+    SELECT phone_number_id FROM meta_credentials WHERE organization_id = ${orgId} LIMIT 1
   `
+  let phoneNumberId
+  let credencialCreada = false
+  if (existente?.phone_number_id) {
+    phoneNumberId = existente.phone_number_id
+  } else {
+    phoneNumberId = `smoke_pn_${nano()}`
+    const tokenEnc = cifrarToken(envCrm.ENCRYPTION_KEY, token)
+    await sql`
+      INSERT INTO meta_credentials (id, organization_id, waba_id, phone_number_id, display_phone_number, token_cipher, token_iv, token_tag, status)
+      VALUES (${idDe('cred')}, ${orgId}, 'SMOKE_WABA', ${phoneNumberId}, '5215599990000', ${tokenEnc.cipher}, ${tokenEnc.iv}, ${tokenEnc.tag}, 'connected')
+    `
+    credencialCreada = true
+  }
   // El interruptor del Agente (036): sin él, la ingesta NO encola despachos.
+  // Se recuerda el valor previo para devolverlo al final (la instancia es del
+  // dueño, no del smoke).
+  const [perfilPrevio] = await sql`
+    SELECT enabled FROM agent_profile WHERE organization_id = ${orgId} LIMIT 1
+  `
   await sql`UPDATE agent_profile SET enabled = true WHERE organization_id = ${orgId}`
 
   const entrante = async (from, texto) => {
@@ -482,6 +517,27 @@ async function main() {
     )
   } catch (err) {
     paso('7. Campaña en 2B sin consentimiento', false, String(err).slice(0, 200))
+  }
+
+  // Devolver la instancia a como estaba: la credencial de humo (si se creó) y
+  // el interruptor del Agente. Sin esto, correr el smoke cambiaba el negocio.
+  if (credencialCreada) {
+    await sql`DELETE FROM meta_credentials WHERE organization_id = ${orgId} AND phone_number_id = ${phoneNumberId}`
+  }
+  if (perfilPrevio) {
+    await sql`UPDATE agent_profile SET enabled = ${perfilPrevio.enabled} WHERE organization_id = ${orgId}`
+  }
+  if (iaPrevia) {
+    await sql`
+      UPDATE ai_credentials SET
+        provider = ${iaPrevia.provider}, base_url = ${iaPrevia.base_url}, model = ${iaPrevia.model},
+        token_cipher = ${iaPrevia.token_cipher}, token_iv = ${iaPrevia.token_iv}, token_tag = ${iaPrevia.token_tag},
+        token_last4 = ${iaPrevia.token_last4}, status = ${iaPrevia.status},
+        status_reason = ${iaPrevia.status_reason}, updated_at = ${iaPrevia.updated_at}
+      WHERE organization_id = ${orgId}
+    `
+  } else {
+    await sql`DELETE FROM ai_credentials WHERE organization_id = ${orgId}`
   }
 
   await sql.end({ timeout: 2 })
