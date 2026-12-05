@@ -435,10 +435,15 @@ export async function borrarCampana2B({ dbPath, campaignId }) {
   const { DatabaseSync } = requerir('node:sqlite')
   const db = new DatabaseSync(dbPath)
   try {
-    db.prepare('DELETE FROM tracked_link_clicks WHERE tracked_link_id IN (SELECT id FROM tracked_links WHERE campaign_id = ?)').run(campaignId)
+    // Esquema REAL de 2B (`src/db.ts`): `tracked_links` usa `code` como clave
+    // (no `id`), `tracked_link_clicks` apunta por `code` (no `tracked_link_id`)
+    // y `contact_fatigue.last_campaign_id` es NOT NULL, asi que no se pone a
+    // NULL: se borra la fila de esa campana. Con los nombres inventados el
+    // borrado fallaba entero y la campana quedaba en la BD de difusion.
+    db.prepare('DELETE FROM tracked_link_clicks WHERE code IN (SELECT code FROM tracked_links WHERE campaign_id = ?)').run(campaignId)
     db.prepare('DELETE FROM tracked_links WHERE campaign_id = ?').run(campaignId)
     db.prepare('DELETE FROM realtime_leads WHERE campaign_id = ?').run(campaignId)
-    db.prepare('UPDATE contact_fatigue SET last_campaign_id = NULL WHERE last_campaign_id = ?').run(campaignId)
+    db.prepare('DELETE FROM contact_fatigue WHERE last_campaign_id = ?').run(campaignId)
     db.prepare('DELETE FROM campaign_items WHERE campaign_id = ?').run(campaignId)
     db.prepare('DELETE FROM campaigns WHERE id = ?').run(campaignId)
     return { ok: true, motivo: 'campaña de humo de 2B eliminada (con ítems y enlaces)' }

@@ -803,6 +803,12 @@ async function main() {
         HOSTNAME: '127.0.0.1',
         NODE_ENV: ES_DEV ? 'development' : 'production',
         NEXT_TELEMETRY_DISABLED: '1',
+        // Mocks de WhatsApp en dev (TAREA 2026-12-05): el smoke simula los
+        // mensajes con `/api/dev/wa-mock/*`, que responde 404 sin esta bandera.
+        // Arrancar el ecosistema con el lanzador y que el smoke no pueda entrar
+        // por ahí no tiene sentido: en dev se encienden salvo que el entorno
+        // diga lo contrario (en producción los mocks están apagados por código).
+        ...(ES_DEV && envCrm.WA_MOCK_ENABLED === undefined ? { WA_MOCK_ENABLED: 'true' } : {}),
         ...(nodeOptionsCrm ? { NODE_OPTIONS: nodeOptionsCrm } : {}),
         APP_BASE_URL: envCrm.APP_BASE_URL ?? `http://127.0.0.1:${PUERTO_CRM}`,
         ALLOW_REAL_DISPATCH: envCrm.ALLOW_REAL_DISPATCH ?? 'false',
@@ -924,6 +930,12 @@ async function main() {
       WHATSPOWER_ORG_CREDENTIALS: cred2B,
       ALLOW_REAL_DISPATCH: env2B.ALLOW_REAL_DISPATCH ?? 'false',
       BROADCAST_DB_PATH: dbPath2B,
+      // En DEV el CRM compila rutas y atiende turnos a la vez: con el timeout
+      // de producción (2000 ms) 2B corta con CRM_INALCANZABLE en cuanto el CRM
+      // tarda (medido: el smoke fallaba en el paso 7 mientras el arranque, con
+      // el CRM ocioso, pasaba el mismo chequeo). En dev se da margen; en
+      // producción se respeta el valor del entorno (default 2000 del repo).
+      ...(ES_DEV && env2B.CRM_PORT_TIMEOUT_MS === undefined ? { CRM_PORT_TIMEOUT_MS: '8000' } : {}),
     }
     pids.push(lanzarSegundoPlano('2b-server', process.execPath, ['--experimental-strip-types', path.join(DIR_2B, 'src', 'server.ts')], DIR_2B, envComun2B))
     pids.push(lanzarSegundoPlano('2b-worker', process.execPath, ['--experimental-strip-types', path.join(DIR_2B, 'src', 'worker-main.ts')], DIR_2B, envComun2B))
