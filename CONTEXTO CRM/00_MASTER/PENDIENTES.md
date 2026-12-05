@@ -64,6 +64,16 @@ Pruebas: `tests/unit/resolucion-org.test.ts` (estrategia) + `tests/unit/instance
 
 1. **Timeout del `CrmPort` de 2B en dev** (`TIMEOUT_DEFAULT_MS = 2000` en el repo ULTRA): en equipos modestos el CRM responde en 0,5-1,7 s con picos y aparece `CRM_INALCANZABLE` intermitente. **Aplazado por decisión del propietario**; es un cambio en el repo ULTRA (variable de entorno o default más alto en dev), no en este.
 2. **Residuo del smoke en la base del proyecto:** ~20 conversaciones de humo (`SMOKE-1..4`, «Humo de Prueba») y un par de etapas `SMOKE_INICIO`/`SMOKE_AVANZAR`. Las credenciales (IA y WhatsApp) y los candados ya se restauran solos. La limpieza de conversaciones se hace por la vía de la app cuando se pida.
-3. **PRs del cableado: FUSIONADAS.** `main` va por **`737cd2d`** (docs de esa sesión) — PR #6 (`7bed8be`, cableado), PR #4 (`79b9e79`, D-047 aviso de supresión) y PR #7 (`d8c7534`, smoke determinista). Al corte de 2026-12-05 siguen abiertas otras series, ajenas al cableado: #8, #9, #10, #11, #12, #13, #14, #15, #17, #18 (estado vivo: `gh pr list`).
+3. **PRs del cableado, worker y guards: FUSIONADAS.** `main` integra ya el cableado (PR #6, #7, D-047), el smoke robusto y su limpieza (PR #8, #11), el worker/guards y la guarda E-10 del CRM (PR #9), el arranque en dev con memoria y rutas calientes (PR #13, con el aviso de horario de la #14), la página anti-ban (PR #15) y la documentación del ciclo (PR #10, #12, #17, #18). Lo que sigue abierto es de otros repos: ULTRA #4-#8, #9, #10 y 2A #3, #4 (estado vivo: `gh pr list`).
 
 **Paridad VOCERO (2026-12-05): al día hasta 2.12.2** — 2.12.1 evaluada y descartada (sin defecto local reproducible; PR #16 cerrada sin merge, `47b7238`), 2.12.2 portada (PR #17, §6b 10/10 verificado en la máquina del propietario). Registro completo: `MATRIZ_PARIDAD_VOCERO.md` (línea «Fuente» y sección final «Sincronización con el upstream VOCERO»).
+
+## 10. Worker 2B y guards de reentrada (T1-T4, 2026-12-05, D-049) — CRM fusionado; ULTRA y 2A pendientes
+
+**Estado:** las cuatro tareas del propietario (T1-T4) están ejecutadas, empujadas y con CI verde; la verificación de la pila integrada dio **456/456** (suite 2B) + tsc/lint/build exit=0. En el CRM ya se fusionaron #8 (smoke robusto), #9 (T2: audio-player + justificación del backplane), #13/#14 (arranque en dev) y #15 (regla anti-ban). Quedan por fusionar las de los otros repos:
+
+1. **ULTRA:** fusionar primero la **PR #4** (`fix/worker-ticks-esperas`); después **#5/#6/#7/#8** (T1-T4) y **#9** (`CRM_PORT_TIMEOUT_MS`), que salen independientes sobre `14fbd18` y no dependen entre sí. **#10** documenta la guarda en `.env.example`.
+2. **2A (`WHATSPOWER`):** la **PR #3** (T2: justificación del planificador, `tests/planificador-guards.test.ts`) y la **PR #4** (T4: guarda E-10 con `/health`) salen de `main` y son independientes entre sí y del resto.
+3. **Tras la fusión:** re-ejecutar `pnpm ecosistema:smoke --instancia-de-prueba` en el PC **dentro de la ventana de envío** (8-18 America/Bogota; fuera de ella la campaña queda `PAUSED_OFF_HOURS` y el paso 7 no es verificable) y revisar los tres pendientes menores de §9.
+4. **No se tocó** el acceso de prueba `PRUEBA_MODE` (fuera de la lista por orden expresa).
+
