@@ -561,8 +561,23 @@ async function main() {
 
   const llm = await arrancarLlmFalso()
   const token = `sk-smoke-${nano()}`
+  // HIGIENE ANTES DE CAPTURAR: una corrida abortada deja la credencial de IA
+  // apuntando al LLM falso de ESA corrida (un puerto que ya no existe). El CRM
+  // la cachea ~5 s, así que el PRIMER turno se iría a un LLM muerto y el paso 2
+  // fallaría sin explicación. Solo se borra lo que es del humo: base_url local
+  // y modelo `smoke-model`; cualquier credencial real (URL externa) se respeta.
+  const restosIa = await sql`
+    DELETE FROM ai_credentials
+     WHERE organization_id = ${orgId}
+       AND model = 'smoke-model'
+       AND base_url LIKE 'http://127.0.0.1:%'
+  `
+  if (Number(restosIa?.count ?? 0) > 0) console.log(`[smoke] higiene: ${Number(restosIa.count)} credencial(es) de IA de una corrida anterior eliminada(s)`)
   const estadoOriginal = await capturarEstadoOriginal(sql, orgId)
   const mutaciones = await aplicarMutacionesHumo(sql, orgId, estadoOriginal, { llmBaseUrl: llm.base_url, token, encryptionKey: envCrm.ENCRYPTION_KEY })
+  // El CRM cachea la credencial de IA ~5 s: sin esta espera, el primer turno
+  // puede salir con la credencial anterior. 6,5 s cubre la caché con margen.
+  await new Promise((r) => setTimeout(r, 6500))
   const inventario = {
     contactos: new Set(),
     telefonos: new Set(),
@@ -625,6 +640,64 @@ async function main() {
     // son dígitos con el 131026, igual que Meta de verdad).
     const telefono1 = `521559${Math.floor(100000 + Math.random() * 899999)}`
     inventario.telefonos.add(telefono1)
+
+    // ---- Paso 1b: CALENTAR las rutas del turno. En `next dev` la PRIMERA
+    // llamada a cada ruta la compila: medido en este PC, `/api/bot/handoff`
+    // tardó 43,8 s, `/api/health` 31,9 s y `/api/bot/ficha` 2,7 s. Sin calentar,
+    // el cerebro aborta el turno por timeout y el smoke culpa al producto de un
+    // problema del servidor de desarrollo. Aquí se paga esa compilación UNA vez
+    // y el resto de la corrida mide comportamiento, no compilación.
+    const telefonoWarm = telefono1.slice(0, -1) + (telefono1.endsWith('9') ? '8' : '9')
+    inventario.telefonos.add(telefonoWarm)
+    try {
+      const t0 = Date.now()
+      const rutas = []
+      const pedir = async (metodo, ruta, cuerpo) => {
+        try {
+          const res = await fetch(`http://127.0.0.1:${PUERTO_CRM}${ruta}`, {
+            method: metodo,
+            headers: { 'content-type': 'application/json', 'x-api-key': envCrm.BOT_API_KEY },
+            ...(cuerpo ? { body: JSON.stringify(cuerpo) } : {}),
+            signal: AbortSignal.timeout(120_000),
+          })
+          rutas.push(`${ruta} ${res.status}`)
+        } catch {
+          rutas.push(`${ruta} —`)
+        }
+      }
+      // La cadena completa del turno: mock de Meta → webhook → despacho.
+      try {
+        await fetch(`http://127.0.0.1:${PUERTO_CRM}/api/dev/wa-mock/inbound`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            phoneNumberId: mutaciones.phoneNumberId,
+            from: telefonoWarm,
+            name: 'Humo de Prueba (ecosistema-smoke)',
+            text: '[SMOKE-0] calentamiento',
+          }),
+          signal: AbortSignal.timeout(180_000),
+        })
+      } catch {
+        /* el calentamiento no es una aserción: se ignora su resultado */
+      }
+      await pedir('GET', '/api/bot/profile')
+      await pedir('GET', `/api/bot/context?waIdentity=${telefonoWarm}`)
+      await pedir('GET', `/api/bot/lock?contacto=${telefonoWarm}`)
+      await pedir('GET', `/api/bot/consentimiento?contacto=${telefonoWarm}&channel=whatsapp`)
+      await pedir('PUT', '/api/bot/ficha', { conversationId: 'warm', contactId: 'warm', ficha: {} })
+      await pedir('POST', '/api/bot/stage', { conversationId: 'warm', stage: 'warm' })
+      await pedir('POST', '/api/bot/handoff', { conversationId: 'warm' })
+      await pedir('POST', '/api/bot/messages', { conversationId: 'warm', text: 'warm' })
+      await pedir('POST', '/api/bot/typing', { conversationId: 'warm' })
+      paso(
+        '1b. Rutas del turno calientes (en dev la primera llamada las compila)',
+        true,
+        `${Date.now() - t0} ms · ${rutas.length} rutas`
+      )
+    } catch (err) {
+      paso('1b. Rutas del turno calientes', true, `calentamiento incompleto: ${String(err).slice(0, 100)}`)
+    }
 
     // ---- Paso 2: mensaje entrante → respuesta del agente marcada como IA + guardar_ficha
     try {
