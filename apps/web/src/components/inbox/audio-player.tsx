@@ -119,11 +119,22 @@ export function AudioPlayer({ src, className }: { src: string; className?: strin
 
   useEffect(() => setVelocidad(velocidadGuardada()), []);
 
-  /** Descarga, analiza y deja listo el `<audio>`. Una sola vez. */
+  /**
+   * Descarga, analiza y deja listo el `<audio>`. Una sola vez.
+   *
+   * T2 (auditoría del guard de reentrada): el guard `cargando.current` es una
+   * PROMESA EN VUELO — la limpieza sale del cuerpo async y con chequeo de
+   * identidad. El patrón antiguo (limpiar `cargando.current = null` DENTRO
+   * del catch del cuerpo) es el que atascó al worker 2B: si el cuerpo llegase
+   * a completar o fallar SIN pasar por ningún await, la limpieza correría
+   * ANTES de la asignación externa y la promesa ya asentada quedaría pegada
+   * en el guard para siempre (las rellamadas devolverían el resultado viejo
+   * y jamás se reintentaría una carga fallida).
+   */
   const cargar = useCallback((): Promise<HTMLAudioElement | null> => {
     if (cargando.current) return cargando.current;
     setEstado("cargando");
-    cargando.current = (async () => {
+    const enVuelo = (async () => {
       try {
         const res = await fetch(src);
         if (!res.ok) throw new Error(String(res.status));
@@ -159,10 +170,22 @@ export function AudioPlayer({ src, className }: { src: string; className?: strin
         return audio;
       } catch {
         setEstado("error");
-        cargando.current = null;
         return null;
       }
     })();
+    cargando.current = enVuelo;
+    // La limpieza del guard vive FUERA del cuerpo, al asentarse la promesa y
+    // con chequeo de identidad: solo se libera si sigue siendo ESTA carga (y
+    // solo si FALLÓ — con éxito la promesa resuelta se conserva como caché
+    // de "ya cargado", comportamiento previo intacto).
+    void enVuelo.then(
+      (audio) => {
+        if (audio === null && cargando.current === enVuelo) cargando.current = null;
+      },
+      () => {
+        if (cargando.current === enVuelo) cargando.current = null;
+      }
+    );
     return cargando.current;
   }, [src, setDuracion]);
 

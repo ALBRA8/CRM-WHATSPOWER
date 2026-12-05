@@ -25,6 +25,7 @@
 | Knowledge | `09_KNOWLEDGE/KNOWLEDGE_INDEX.md` | POPULATED | licencias, stack, patrones y reglas técnicas |
 | Knowledge | `09_KNOWLEDGE/OBSERVABILIDAD.md` | VIGENTE (F5) | probes, señales y convención de logs del CRM y del cerebro |
 | Knowledge | `09_KNOWLEDGE/GUIA_EXTENSION.md` | VIGENTE (PARTE A) | cómo añadir módulos por organización sin tocar el núcleo: tablas con prefijo, migraciones por adaptación con journal propio, rutas/pantallas propias, RLS dinámica heredada |
+| Knowledge | `09_KNOWLEDGE/REGLA_ANTI_BAN_HORARIO_Y_RITMO.md` | VIGENTE (2026-12-05) | ventana horaria y ritmo del 2B: `BUSINESS_HOURS_*` (8-18 Bogotá) y `THROTTLE_*`; fuera de la ventana la campaña queda `PAUSED_OFF_HOURS` y el ítem `PENDING` |
 
 ## Hitos vigentes
 

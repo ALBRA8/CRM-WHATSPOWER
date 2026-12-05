@@ -12,6 +12,7 @@
 | K-008 | Identidad de agente por tenant: `agent_id = "org:<organizationId>#<agenteLogico>"`, dominio `crm` | `00_MASTER/MODELO_MULTI_TENANT.md` §6 | VIGENTE |
 | K-009 | Extensiones por organización sin tocar el núcleo: `src/lib/adaptaciones/<modulo>/` (tablas `adapt_<modulo>__*`), `src/app/api/adaptaciones/<modulo>/` (404 mudo sin bandera), `migraciones-adaptaciones/<modulo>/` con journal propio (`_adaptacion_<modulo>_migraciones`) y runner `scripts/adaptacion-migrate.mjs`; RLS dinámica heredada sin tocar políticas | `09_KNOWLEDGE/GUIA_EXTENSION.md`; demo ejecutable `src/lib/adaptaciones/cotizaciones/` | VIGENTE |
 | K-010 | Resolución de organización intercambiable: `ORG_RESOLUCION=instancia|llave|sesion` en `organizations/resolucion-org.ts`; default `instancia` byte a byte congelado por regresión | `01_DECISIONS/DECISION_LOG.md` D-035; `apps/web/tests/unit/resolucion-org.test.ts` | VIGENTE |
+| K-011 | Regla anti-ban del 2B: ventana horaria `BUSINESS_HOURS_START/END/TZ` (8-18 America/Bogota) y ritmo `THROTTLE_*`. Fuera de la ventana la campaña pasa a `PAUSED_OFF_HOURS` y el ítem queda `PENDING`: no se verifica el cableado y no es un fallo | `09_KNOWLEDGE/REGLA_ANTI_BAN_HORARIO_Y_RITMO.md` | VIGENTE |
 
 ## Reglas técnicas que no se discuten (resumen)
 
