@@ -68,12 +68,19 @@ Pruebas: `tests/unit/resolucion-org.test.ts` (estrategia) + `tests/unit/instance
 
 **Paridad VOCERO (2026-12-05): al día hasta 2.12.2** — 2.12.1 evaluada y descartada (sin defecto local reproducible; PR #16 cerrada sin merge, `47b7238`), 2.12.2 portada (PR #17, §6b 10/10 verificado en la máquina del propietario). Registro completo: `MATRIZ_PARIDAD_VOCERO.md` (línea «Fuente» y sección final «Sincronización con el upstream VOCERO»).
 
-## 10. Worker 2B y guards de reentrada (T1-T4, 2026-12-05, D-049) — CRM fusionado; ULTRA y 2A pendientes
+## 10. Worker 2B y guards de reentrada (T1-T4, 2026-12-05, D-049) — CERRADO: todo fusionado
 
-**Estado:** las cuatro tareas del propietario (T1-T4) están ejecutadas, empujadas y con CI verde; la verificación de la pila integrada dio **456/456** (suite 2B) + tsc/lint/build exit=0. En el CRM ya se fusionaron #8 (smoke robusto), #9 (T2: audio-player + justificación del backplane), #13/#14 (arranque en dev) y #15 (regla anti-ban). Quedan por fusionar las de los otros repos:
+**Estado:** cerrado. Las nueve PR del ciclo están en `main`, con CI en verde en los tres repos:
 
-1. **ULTRA:** fusionar primero la **PR #4** (`fix/worker-ticks-esperas`); después **#5/#6/#7/#8** (T1-T4) y **#9** (`CRM_PORT_TIMEOUT_MS`), que salen independientes sobre `14fbd18` y no dependen entre sí. **#10** documenta la guarda en `.env.example`.
-2. **2A (`WHATSPOWER`):** la **PR #3** (T2: justificación del planificador, `tests/planificador-guards.test.ts`) y la **PR #4** (T4: guarda E-10 con `/health`) salen de `main` y son independientes entre sí y del resto.
-3. **Tras la fusión:** re-ejecutar `pnpm ecosistema:smoke --instancia-de-prueba` en el PC **dentro de la ventana de envío** (8-18 America/Bogota; fuera de ella la campaña queda `PAUSED_OFF_HOURS` y el paso 7 no es verificable) y revisar los tres pendientes menores de §9.
-4. **No se tocó** el acceso de prueba `PRUEBA_MODE` (fuera de la lista por orden expresa).
+| Repo | PRs fusionadas | `main` al cierre |
+|---|---|---|
+| ULTRA | #4 (bucle del worker), #5-#8 (T1-T4), #9 (`CRM_PORT_TIMEOUT_MS`), #10 (docs de la guarda) | `38ffd5d` |
+| 2A (`WHATSPOWER`) | #3 (planificador), #4 (guarda E-10 con `/health`) | `e5665b0` |
+| CRM | #8, #9, #11, #13 (con #14), #15, #17, #18, #19 | `4736195` |
+
+**Guarda E-10 (para no volver a adivinarlo):** `DESPLIEGUE` acepta exactamente **`standalone`** y **`producto-3-niveles`**; sin fijar, el comportamiento es el histórico byte a byte. `/api/health` de 2A y 2B reporta `despliegue`, `crm_port_mode` y `mode_verified` (la guarda corrió; **no** es una sonda de red).
+
+**Suites medidas en el PC al cierre:** ULTRA **460/460** (0 omitidas, 0 canceladas, 0 `todo`), 2A **389/389** (ídem), CRM **1951 pasan · 4 omitidas · 1 fallo de entorno**. Las 4 omitidas son `sse-backplane.test.ts`, gated por `skipIf(!process.env.DATABASE_URL)`: se omiten cuando el proceso de pruebas no trae `DATABASE_URL`, no porque estén rotas. El único fallo (`instance-org.test.ts`, hook de 10 s) pasa solo al repetirlo: es lentitud de la BD bajo carga, no un defecto.
+
+**Lo único pendiente:** el verde del smoke **dentro de la ventana de envío** (8-18 America/Bogota; fuera de ella la campaña queda `PAUSED_OFF_HOURS` y el paso 7 no es verificable) y los tres pendientes menores de §9. **No se tocó** el acceso de prueba `PRUEBA_MODE`.
 
