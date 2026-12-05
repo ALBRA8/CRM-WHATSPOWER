@@ -109,7 +109,12 @@ async function salud(url) {
     // compilando o el disco ocupado, /api/health tarda 1,6-6 s y el smoke
     // declaraba «caído» un servicio que estaba perfectamente vivo. Un falso
     // negativo aquí invalida toda la prueba, así que se da margen. (23d53b3)
-    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+    //
+    // 10 s tampoco basta cuando `next dev` compila la ruta en frío: medido en
+    // este PC, /api/health tras cambiar de rama tardó **31,9 s** (y 26-32 s en
+    // varias tomas) y el paso 0 daba el CRM por caído. El probe solo pregunta
+    // «¿está el servicio?»; esperar de más no debilita ninguna aserción.
+    const res = await fetch(url, { signal: AbortSignal.timeout(60_000) })
     return res.ok
   } catch {
     return false
@@ -360,11 +365,13 @@ export async function limpiarDatosHumo(sql, orgId, inventario) {
   const contactos = [...(inventario?.contactos ?? [])]
   const telefonos = [...(inventario?.telefonos ?? [])]
   const etapas = [...(inventario?.etapas ?? [])]
-  // 1) Contactos del humo (por id capturado y por teléfono). Las foráneas
+  // 1) Contactos del humo (por id capturado y por identidad). Las foráneas
   //    cascadean: conversation → message/dispatch, lead → historial de etapas.
+  //    OJO: la columna es `wa_identity` (contrato publicado), NO `identity`:
+  //    con el nombre equivocado la sentencia entera falla y no se borra nada.
   if (contactos.length > 0 || telefonos.length > 0) {
     try {
-      const r = await sql`DELETE FROM contact WHERE organization_id = ${orgId} AND (id = ANY(${contactos}) OR identity = ANY(${telefonos}))`
+      const r = await sql`DELETE FROM contact WHERE organization_id = ${orgId} AND (id = ANY(${contactos}) OR wa_identity = ANY(${telefonos}))`
       borrados.push(`${Number(r?.count ?? 0)} contacto(s) con conversaciones, mensajes, leads y despachos en cascada`)
     } catch (e) {
       errores.push(`contactos: ${e instanceof Error ? e.message : String(e)}`)
@@ -377,14 +384,41 @@ export async function limpiarDatosHumo(sql, orgId, inventario) {
   } catch (e) {
     errores.push(`contactos etiquetados: ${e instanceof Error ? e.message : String(e)}`)
   }
-  // 2) Etapas de humo del pipeline (sus leads ya se fueron con los contactos).
-  if (etapas.length > 0) {
-    try {
-      const r = await sql`DELETE FROM pipeline_stage WHERE organization_id = ${orgId} AND (id = ANY(${etapas}) OR name LIKE 'SMOKE_%')`
-      borrados.push(`${Number(r?.count ?? 0)} etapa(s) SMOKE_* del pipeline`)
-    } catch (e) {
-      errores.push(`etapas del pipeline: ${e instanceof Error ? e.message : String(e)}`)
+  // 2) Etapas de humo del pipeline. Antes de borrarlas hay que SOLTAR a los
+  //    leads que las referencian (FK `lead_stage_id_pipeline_stage_id_fk`): el
+  //    paso 3 del smoke mueve un lead a SMOKE_AVANZAR a propósito, así que el
+  //    borrado directo siempre chocaba. Se buscan por id capturado Y por
+  //    nombre (las etapas son idempotentes: una corrida anterior pudo dejarlas
+  //    y esta no las vuelve a crear), se reasignan sus leads a la primera etapa
+  //    abierta que NO sea de humo y solo entonces se borran. Si no hay refugio,
+  //    se dejan: mejor un residuo inocuo que romper el pipeline del negocio.
+  try {
+    const objetivos = (
+      await sql`
+        SELECT id FROM pipeline_stage
+         WHERE organization_id = ${orgId} AND (id = ANY(${etapas}) OR name LIKE 'SMOKE_%')
+      `
+    ).map((r) => r.id)
+    if (objetivos.length > 0) {
+      const [refugio] = await sql`
+        SELECT id FROM pipeline_stage
+         WHERE organization_id = ${orgId} AND name NOT LIKE 'SMOKE_%'
+         ORDER BY position
+         LIMIT 1
+      `
+      if (!refugio?.id) {
+        errores.push('etapas del pipeline: no hay una etapa no-humo a la que soltar los leads; se dejan como están')
+      } else {
+        await sql`
+          UPDATE lead SET stage_id = ${refugio.id}
+           WHERE organization_id = ${orgId} AND stage_id = ANY(${objetivos})
+        `
+        const r = await sql`DELETE FROM pipeline_stage WHERE id = ANY(${objetivos})`
+        borrados.push(`${Number(r?.count ?? 0)} etapa(s) SMOKE_* del pipeline (leads devueltos a «${refugio.id}»)`)
+      }
     }
+  } catch (e) {
+    errores.push(`etapas del pipeline: ${e instanceof Error ? e.message : String(e)}`)
   }
   return { borrados, errores }
 }
@@ -527,8 +561,23 @@ async function main() {
 
   const llm = await arrancarLlmFalso()
   const token = `sk-smoke-${nano()}`
+  // HIGIENE ANTES DE CAPTURAR: una corrida abortada deja la credencial de IA
+  // apuntando al LLM falso de ESA corrida (un puerto que ya no existe). El CRM
+  // la cachea ~5 s, así que el PRIMER turno se iría a un LLM muerto y el paso 2
+  // fallaría sin explicación. Solo se borra lo que es del humo: base_url local
+  // y modelo `smoke-model`; cualquier credencial real (URL externa) se respeta.
+  const restosIa = await sql`
+    DELETE FROM ai_credentials
+     WHERE organization_id = ${orgId}
+       AND model = 'smoke-model'
+       AND base_url LIKE 'http://127.0.0.1:%'
+  `
+  if (Number(restosIa?.count ?? 0) > 0) console.log(`[smoke] higiene: ${Number(restosIa.count)} credencial(es) de IA de una corrida anterior eliminada(s)`)
   const estadoOriginal = await capturarEstadoOriginal(sql, orgId)
   const mutaciones = await aplicarMutacionesHumo(sql, orgId, estadoOriginal, { llmBaseUrl: llm.base_url, token, encryptionKey: envCrm.ENCRYPTION_KEY })
+  // El CRM cachea la credencial de IA ~5 s: sin esta espera, el primer turno
+  // puede salir con la credencial anterior. 6,5 s cubre la caché con margen.
+  await new Promise((r) => setTimeout(r, 6500))
   const inventario = {
     contactos: new Set(),
     telefonos: new Set(),
@@ -591,6 +640,64 @@ async function main() {
     // son dígitos con el 131026, igual que Meta de verdad).
     const telefono1 = `521559${Math.floor(100000 + Math.random() * 899999)}`
     inventario.telefonos.add(telefono1)
+
+    // ---- Paso 1b: CALENTAR las rutas del turno. En `next dev` la PRIMERA
+    // llamada a cada ruta la compila: medido en este PC, `/api/bot/handoff`
+    // tardó 43,8 s, `/api/health` 31,9 s y `/api/bot/ficha` 2,7 s. Sin calentar,
+    // el cerebro aborta el turno por timeout y el smoke culpa al producto de un
+    // problema del servidor de desarrollo. Aquí se paga esa compilación UNA vez
+    // y el resto de la corrida mide comportamiento, no compilación.
+    const telefonoWarm = telefono1.slice(0, -1) + (telefono1.endsWith('9') ? '8' : '9')
+    inventario.telefonos.add(telefonoWarm)
+    try {
+      const t0 = Date.now()
+      const rutas = []
+      const pedir = async (metodo, ruta, cuerpo) => {
+        try {
+          const res = await fetch(`http://127.0.0.1:${PUERTO_CRM}${ruta}`, {
+            method: metodo,
+            headers: { 'content-type': 'application/json', 'x-api-key': envCrm.BOT_API_KEY },
+            ...(cuerpo ? { body: JSON.stringify(cuerpo) } : {}),
+            signal: AbortSignal.timeout(120_000),
+          })
+          rutas.push(`${ruta} ${res.status}`)
+        } catch {
+          rutas.push(`${ruta} —`)
+        }
+      }
+      // La cadena completa del turno: mock de Meta → webhook → despacho.
+      try {
+        await fetch(`http://127.0.0.1:${PUERTO_CRM}/api/dev/wa-mock/inbound`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            phoneNumberId: mutaciones.phoneNumberId,
+            from: telefonoWarm,
+            name: 'Humo de Prueba (ecosistema-smoke)',
+            text: '[SMOKE-0] calentamiento',
+          }),
+          signal: AbortSignal.timeout(180_000),
+        })
+      } catch {
+        /* el calentamiento no es una aserción: se ignora su resultado */
+      }
+      await pedir('GET', '/api/bot/profile')
+      await pedir('GET', `/api/bot/context?waIdentity=${telefonoWarm}`)
+      await pedir('GET', `/api/bot/lock?contacto=${telefonoWarm}`)
+      await pedir('GET', `/api/bot/consentimiento?contacto=${telefonoWarm}&channel=whatsapp`)
+      await pedir('PUT', '/api/bot/ficha', { conversationId: 'warm', contactId: 'warm', ficha: {} })
+      await pedir('POST', '/api/bot/stage', { conversationId: 'warm', stage: 'warm' })
+      await pedir('POST', '/api/bot/handoff', { conversationId: 'warm' })
+      await pedir('POST', '/api/bot/messages', { conversationId: 'warm', text: 'warm' })
+      await pedir('POST', '/api/bot/typing', { conversationId: 'warm' })
+      paso(
+        '1b. Rutas del turno calientes (en dev la primera llamada las compila)',
+        true,
+        `${Date.now() - t0} ms · ${rutas.length} rutas`
+      )
+    } catch (err) {
+      paso('1b. Rutas del turno calientes', true, `calentamiento incompleto: ${String(err).slice(0, 100)}`)
+    }
 
     // ---- Paso 2: mensaje entrante → respuesta del agente marcada como IA + guardar_ficha
     try {
@@ -773,6 +880,7 @@ async function main() {
       // «procesar» del Studio): cada /step ejecuta los chequeos JIT contra el
       // dueño (consentimiento/candados en el CRM, con su eco de organización).
       let estado = null
+      let ultimoEstado = null
       for (let i = 0; i < 12 && !estado; i++) {
         await fetch(`http://127.0.0.1:${PUERTO_2B}/api/campaigns/${campaignId}/step`, {
           method: 'POST',
@@ -786,6 +894,13 @@ async function main() {
         if (!r.ok) continue
         const body = await r.json()
         const c = body.campaign ?? body
+        ultimoEstado = String(c.status ?? '?')
+        // 2B pausa la campaña fuera del horario de envío: es una regla del
+        // producto (no se manda WhatsApp de madrugada), no un fallo del
+        // cableado. Sin esto el smoke decía «no cicló» y parecía un bug del JIT.
+        if (ultimoEstado === 'PAUSED_OFF_HOURS') {
+          throw new Error('la campaña quedó PAUSED_OFF_HOURS (fuera de horario de envío permitido por 2B): el chequeo JIT no se ejecuta; repite en horario comercial o ajusta el horario de 2B')
+        }
         const resueltos = Number(c.sentCount ?? 0) + Number(c.failedCount ?? 0) + Number(c.skippedCount ?? 0)
         if (Number(c.totalTargets ?? 0) > 0 && resueltos >= Number(c.totalTargets ?? 0)) {
           estado = { c, items: body.items ?? [] }
@@ -793,7 +908,7 @@ async function main() {
           await new Promise((r2) => setTimeout(r2, 2000))
         }
       }
-      if (!estado) throw new Error('la campaña no cicló con los pasos /step en 12 intentos')
+      if (!estado) throw new Error(`la campaña no cicló con los pasos /step en 12 intentos (último estado: ${ultimoEstado ?? '?'})`)
       const enviados = Number(estado.c.sentCount ?? 0)
       const saltados = Number(estado.c.skippedCount ?? 0)
       const conMismatch = estado.items.some((i) => String(i.error_reason ?? '').includes('TENANT_MISMATCH'))

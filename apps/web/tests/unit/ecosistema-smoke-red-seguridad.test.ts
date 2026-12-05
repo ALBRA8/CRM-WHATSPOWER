@@ -122,6 +122,22 @@ function crearSqlFalso() {
       else perfiles.push({ organization_id: orgId, enabled });
       return Promise.resolve(filas([]));
     }
+    if (texto.startsWith("SELECT id FROM pipeline_stage")) {
+      const orgId = params[0] as string;
+      if (texto.includes("ANY(")) {
+        // Objetivos: por id capturado O por nombre SMOKE_* (T5).
+        const ids = (params[1] as string[]) ?? [];
+        const objetivos = etapas.filter((s) => s.organization_id === orgId && (ids.includes(String(s.id)) || String(s.name).startsWith("SMOKE_")));
+        return Promise.resolve(filas(objetivos.map((s) => ({ id: s.id }))));
+      }
+      // Refugio para los leads antes de borrar las etapas de humo.
+      const refugio = etapas.find((s) => s.organization_id === orgId && !String(s.name).startsWith("SMOKE_"));
+      return Promise.resolve(filas(refugio ? [{ id: refugio.id }] : []));
+    }
+    if (texto.startsWith("UPDATE lead SET")) {
+      // Suelta el lead de la etapa de humo; aquí basta con registrarlo.
+      return Promise.resolve(filas([]));
+    }
     if (texto.startsWith("DELETE FROM contact") && texto.includes("ANY")) {
       const [orgId, ids, telefonos] = params as [string, string[], string[]];
       const antes = contactos.length;
@@ -142,12 +158,11 @@ function crearSqlFalso() {
       return Promise.resolve(filas([], antes - contactos.length));
     }
     if (texto.startsWith("DELETE FROM pipeline_stage")) {
-      const [orgId, ids] = params as [string, string[]];
+      const ids = (params[0] as string[]) ?? [];
       const antes = etapas.length;
       for (let i = etapas.length - 1; i >= 0; i--) {
-        const s = etapas[i] as Record<string, unknown>;
-        if (s.organization_id !== orgId) continue;
-        if ((ids as string[]).includes(String(s.id)) || String(s.name).startsWith("SMOKE_")) etapas.splice(i, 1);
+        const fila = etapas[i];
+        if (fila && ids.includes(String(fila.id))) etapas.splice(i, 1);
       }
       return Promise.resolve(filas([], antes - etapas.length));
     }
@@ -291,6 +306,21 @@ describe("ecosistema:smoke — la red de seguridad (restauración ante cualquier
     expect(sql.etapas.map((s) => s.id)).toEqual(["stg_real", "stg_otra_org"]);
     expect(limpieza.borrados.join(" ")).toContain("contacto");
     expect(limpieza.borrados.join(" ")).toContain("etapa");
+
+    // T5 — regresión de los dos fallos REALES que destapó la corrida en el PC:
+    //  a) el borrado de contactos usaba la columna `identity` (no existe: es
+    //     `wa_identity`), la sentencia fallaba y no borraba NADA;
+    //  b) las etapas se borraban sin soltar antes a los leads, y la FK
+    //     `lead_stage_id_pipeline_stage_id_fk` lo impedía.
+    const borradoContactos = sql.consultas.find((q) => q.texto.startsWith("DELETE FROM contact") && q.texto.includes("ANY"));
+    expect(borradoContactos?.texto).toContain("wa_identity");
+    // `\bidentity` no casa dentro de `wa_identity` (precedido por «_»): solo
+    // detectaría la columna equivocada suelta.
+    expect(borradoContactos?.texto).not.toMatch(/\bidentity\s*=/);
+    const iUpdateLead = sql.consultas.findIndex((q) => q.texto.startsWith("UPDATE lead SET"));
+    const iBorraEtapas = sql.consultas.findIndex((q) => q.texto.startsWith("DELETE FROM pipeline_stage"));
+    expect(iUpdateLead).toBeGreaterThanOrEqual(0);
+    expect(iBorraEtapas).toBeGreaterThan(iUpdateLead);
 
     // Red de seguridad por NOMBRE: un contacto etiquetado que no se capturó.
     sql.contactos.push({ id: "ct_smoke_tardio", organization_id: ORG, identity: "521559777777", name: `Humo de Prueba (${ETIQUETA_HUMO})` });
