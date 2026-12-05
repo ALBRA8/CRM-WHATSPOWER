@@ -3,7 +3,7 @@
 **Proyecto:** Construcción del nuevo CRM SaaS multi-tenant
 **Fase:** 2 — Inventario funcional y matriz de paridad de VOCERO
 **Fecha:** 2026-11-27
-**Fuente:** `vocero-crm` v2.12.2 (commits auditados: base `aa90a81` · 2.12.1 `538df5c` evaluada sin defecto local, registro en §3.13 · 2.12.2 `992ccd3`, fix `2d7de74`, portado por PR #17), verificado por lectura directa de `src/`, `drizzle/`, `specs/`, `docs/` y `tests/`.
+**Fuente:** `vocero-crm` v2.12.2 (commits auditados: base `aa90a81` · 2.12.1 `538df5c` evaluada sin defecto local · 2.12.2 `992ccd3`, fix `2d7de74`, portado por PR #17 — registro de ambas al final, «Sincronización con el upstream VOCERO»), verificado por lectura directa de `src/`, `drizzle/`, `specs/`, `docs/` y `tests/`.
 
 > **Estado tras la Fase 4 etapa 1 (2026-11-27):** VOCERO migrado íntegro a `apps/web`
 > sin cambios de código. `next build` compiló 142 rutas API + 28 páginas y el
@@ -247,18 +247,6 @@ Evidencia = ruta real en `vocero-crm`. Fase = fase del `ROADMAP_CONSTRUCCION.md`
 
 ### 3.13 API pública, MCP y OAuth
 
-> **Fila de sincronización 2.12.1 (2026-12-05) — evaluada y descartada; afecta a M1, fila intacta.** El fix upstream `538df5c` era un renombrado de archivo (`api-keys-client.tsx` → `llaves-api-client.tsx`) para esquivar una colisión del build de producción de Next 15.5.28 en Linux: el módulo concatenado de `api-keys-client` con `oauth-apps` recibía el id `0`, el plugin del manifiesto lo trataba como falsy y excluía `ApiKeysClient` → «Application error» con `API_V1=on`. Veredicto en este repo: **evaluado en build de producción Linux; sin defecto local reproducible** — manifiesto de `/settings/api` con id real (`5428` en main; `502` tras el renombrado, ambos válidos), **0 módulos con id «0»**, componente presente en el chunk (marcador «Crear llave»); **renombrado no aplicado; PR #16 cerrada sin merge (`47b7238`)**. Complementos: `git log -S "api-keys-client"` → archivo e import nacieron juntos (`3a7a29a`) y nunca desajustaron; el propietario midió dev en su máquina real (200 OK, sin «Application error») — dev no puede discriminar este defecto: no hay manifiesto de cliente ni chunks minificados. Comandos reproducibles (next 15.5.29, Node 24), dentro de `apps/web`:
->
-> ```
-> rm -rf .next && NODE_OPTIONS=--max-old-space-size=3072 API_V1=on ./node_modules/.bin/next build
-> # 1) el componente está en el manifiesto de la página (esperado: >=1)
-> grep -c "api-keys-client" ".next/server/app/(app)/settings/api/page_client-reference-manifest.js"
-> # 2) ningún módulo con id 0 — la condición del bug (esperado: 0)
-> grep -o '"id":0[,}]' ".next/server/app/(app)/settings/api/page_client-reference-manifest.js" | wc -l
-> # 3) el código del componente está en el chunk de la página (esperado: >=1 archivo)
-> grep -rl "Crear llave" .next/static/chunks/
-> ```
-
 | # | Capacidad VOCERO | Evidencia | Estrategia | Módulo destino | Fase |
 |---|---|---|---|---|---|
 | M1 | API v1 con bandera `API_V1=on`: 25 rutas (me, contacts, conversations, knowledge, pipeline, bookings, calendar, quick-replies, agent…) | `src/app/api/v1/`, `docs/api-v1.md` | Conservar (contratos) con multi-tenant nativo | Integrations | F10 |
@@ -379,3 +367,56 @@ quedó demostrada por operación:
 Cortes diferidos con justificación (el ADR los sitúa en B3/B4): candado de 2A (acquire
 por el puerto probado por contrato, corte en B3), consentimiento JIT de 2A (no existe
 hoy en producción — B3), borrado de tiendas locales (B3/B4 con paridad demostrada).
+
+
+## Sincronización con el upstream VOCERO (2026-12-05)
+
+Tras la base auditada `aa90a81` (v2.12.0), el upstream aportó exactamente dos releases,
+ambas fix y sin migraciones. Este registro las cubre; ninguna cambia una fila de la
+matriz.
+
+### 2.12.1 (`538df5c`) — evaluada y descartada
+
+- **Causa declarada por el upstream** (mensaje del commit `538df5c`): en su build de
+  producción con Next 15.5.28 en Linux, el módulo concatenado de `api-keys-client.tsx`
+  con `oauth-apps` recibía el id `0`; el plugin del manifiesto lo trataba como falsy y
+  dejaba fuera `ApiKeysClient`, y la página mostraba «Application error» con `API_V1=on`.
+  Su fix: renombrar el archivo (`api-keys-client.tsx` → `llaves-api-client.tsx`) para
+  cambiar el id.
+- **Lo medido en este repositorio:** este grafo de módulos no produce el id `0`. Build
+  de producción Linux con `API_V1=on` (next 15.5.29, Node 24): el manifiesto de
+  `/settings/api` incluye el componente con id real (`5428` en main; `502` tras el
+  renombrado — ambos válidos e incluidos), **0 entradas con id «0»**, y el código del
+  componente está en el chunk de la página (marcador «Crear llave»). El renombrado es
+  aquí conductualmente neutro: no hay defecto que corregir.
+- `git log -S "api-keys-client"`: archivo e import nacieron juntos (`3a7a29a`) y nunca
+  desajustaron.
+- Medición del propietario en su máquina real (dev): 200 OK sin «Application error» —
+  dev no puede discriminar este defecto (no hay manifiesto de cliente ni chunks
+  minificados).
+- **Decisión:** renombrado no aplicado; fila M1 intacta; PR #16 cerrada sin merge
+  (`47b7238`).
+
+Comandos reproducibles (dentro de `apps/web`):
+
+```
+rm -rf .next && NODE_OPTIONS=--max-old-space-size=3072 API_V1=on ./node_modules/.bin/next build
+# 1) el componente está en el manifiesto de la página (esperado: >=1)
+grep -c "api-keys-client" ".next/server/app/(app)/settings/api/page_client-reference-manifest.js"
+# 2) ningún módulo con id 0 — la condición del bug según upstream (esperado: 0)
+grep -o '"id":0[,}]' ".next/server/app/(app)/settings/api/page_client-reference-manifest.js" | wc -l
+# 3) el código del componente está en el chunk de la página (esperado: >=1 archivo)
+grep -rl "Crear llave" .next/static/chunks/
+```
+
+### 2.12.2 (`992ccd3`, fix `2d7de74`) — portada por la PR #17
+
+OAuth acepta `client_id` en forma de URL (Client ID Metadata Document): el cliente se
+presenta con la URL de su documento de metadatos; el puerto vive en
+`apps/web/src/server/integrations/oauth/` (`cliente-por-url.ts`, `red.ts`, ajustes en
+`autorizar/servidor/nucleo`) con pruebas unitarias y e2e, registra copia local `vcu_…`,
+anuncia `client_id_metadata_document_supported` en los metadatos y amplía las filas
+M6/M7 sin cambiar su contrato. **Verificación §6b en la máquina del propietario: 10/10**
+(metadatos, documento de otra URL rechazado, consentimiento, canje con `vat_`, token,
+refresco, Apps conectadas, copia local `vcu_` y revocación). La PR #17 trae además su
+nota de implementación junto a la línea «Fuente».
