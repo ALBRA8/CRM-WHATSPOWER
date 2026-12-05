@@ -64,4 +64,13 @@ Pruebas: `tests/unit/resolucion-org.test.ts` (estrategia) + `tests/unit/instance
 
 1. **Timeout del `CrmPort` de 2B en dev** (`TIMEOUT_DEFAULT_MS = 2000` en el repo ULTRA): en equipos modestos el CRM responde en 0,5-1,7 s con picos y aparece `CRM_INALCANZABLE` intermitente. **Aplazado por decisión del propietario**; es un cambio en el repo ULTRA (variable de entorno o default más alto en dev), no en este.
 2. **Residuo del smoke en la base del proyecto:** ~20 conversaciones de humo (`SMOKE-1..4`, «Humo de Prueba») y un par de etapas `SMOKE_INICIO`/`SMOKE_AVANZAR`. Las credenciales (IA y WhatsApp) y los candados ya se restauran solos. La limpieza de conversaciones se hace por la vía de la app cuando se pida.
-3. **PRs del cableado: FUSIONADAS.** `main` va por **`d8c7534`** — PR #6 (`7bed8be`, cableado), PR #4 (`79b9e79`, D-047 aviso de supresión) y PR #7 (`d8c7534`, smoke determinista). No queda ninguna PR abierta.
+3. **PRs del cableado: FUSIONADAS.** `main` va por **`d8c7534`** — PR #6 (`7bed8be`, cableado), PR #4 (`79b9e79`, D-047 aviso de supresión) y PR #7 (`d8c7534`, smoke determinista). (2026-12-05: hay PRs nuevas abiertas del ciclo worker/guards — ver §10.)
+
+## 10. Worker 2B y guards de reentrada (T1-T4, 2026-12-05, D-049) — en PRs a la espera de fusión
+
+**Estado:** las cuatro tareas del propietario (T1-T4) están ejecutadas, empujadas y con CI verde; la verificación de la pila integrada dio **456/456** (suite 2B) + tsc/lint/build exit=0. La fusión espera la confirmación expresa del propietario:
+
+1. **ULTRA:** fusionar primero la **PR #4** (`fix/worker-ticks-esperas`, revisada y correcta — congelada); después **#5/#6/#7/#8** (T1-T4), que salen independientes sobre `14fbd18` y no dependen entre sí.
+2. **CRM:** fusionar primero la **PR #8** (`fix/smoke-robusto`, revisada y correcta — congelada); la **PR #9** (T2: audio-player + justificación del backplane) es independiente.
+3. **Tras la fusión:** re-ejecutar `pnpm ecosistema:smoke` en el PC y, si se desea, revisar los tres pendientes menores de §9 (el timeout del CrmPort en dev sigue aplazado por decisión del propietario).
+4. **No se tocó** el acceso de prueba `PRUEBA_MODE` (fuera de la lista por orden expresa).

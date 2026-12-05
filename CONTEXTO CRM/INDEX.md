@@ -1,7 +1,7 @@
 # CONTEXTO CRM — INDEX
 
-**Estado:** FASE 4 COMPLETADA (S4.1-S4.4) / F5 ENTREGADA / CIERRE OPERATIVO POST-F5 ENTREGADO (sin activación pública) / **PARTE B: B1 (D-040) y B2 (D-041) EJECUTADAS · PRs `#1`/`#2`/`#3` EN VERDE EN GITHUB ACTIONS (`integracion/b2-unificacion` → `main` pendiente de fast-forward)**
-**Última actualización:** 2026-12-01 (cierre de integración B2, D-042 y corrección de contradicciones documentales — ver `08_SESSIONS/SESSION_2026-12-01_CIERRE_INTEGRACION_B2_CI.md`)
+**Estado:** FASE 4 COMPLETADA (S4.1-S4.4) / F5 ENTREGADA / CIERRE OPERATIVO POST-F5 ENTREGADO (sin activación pública) / **PARTE B: B1 (D-040) y B2 (D-041) EJECUTADAS Y FUSIONADAS EN `main` · agent-runtime incorporado (2026-12-04) · ciclo worker 2B + guards + guarda E-10 (T1-T4, D-049) EJECUTADO y en PRs abiertas a la espera de la confirmación de fusión del propietario**
+**Última actualización:** 2026-12-05 (sesión worker 2B / guards / E-10 — ver `08_SESSIONS/SESSION_2026-12-05_WORKER_2B_GUARDAS_T1_T4.md`)
 
 | Área | Archivo | Estado | Propósito |
 |---|---|---|---|
@@ -12,7 +12,7 @@
 | Master | `00_MASTER/ROADMAP_CONSTRUCCION.md` | APROBADO (F3) | fases F0-F12 con sprints y criterios de aceptación |
 | Master | `00_MASTER/MATRIZ_PARIDAD_VOCERO.md` | VIVA | 156 capacidades: conservadas / adaptadas / pendientes |
 | Master | `00_MASTER/GLOSSARY.md` | V1 | términos del proyecto |
-| Decisions | `01_DECISIONS/DECISION_LOG.md` | POPULATED (D-001..D-048) | decisiones arquitectónicas, de integración y de proceso |
+| Decisions | `01_DECISIONS/DECISION_LOG.md` | POPULATED (D-001..D-049) | decisiones arquitectónicas, de integración y de proceso |
 | Decisions | `01_DECISIONS/ADR-001_PROPIEDAD_UNICA.md` | **APROBADO CON ENMIENDAS (2026-12-01, D-039) · B1/B2 EJECUTADAS; B3/B4 SIN EJECUTAR** | propiedad única por capacidad en el producto de 3 niveles; enmiendas E-1..E-8 de la revisión A-012 incorporadas (§7 del ADR); B1 (D-040) y B2 (D-041) ejecutadas, B3/B4 esperan orden expresa fase a fase |
 | Processes | `02_PROCESSES/PROCESS_INDEX.md` | POPULATED | procesos de trabajo: aceptación, reversión, paridad, licencias |
 | Findings | `03_FINDINGS/FINDINGS_INDEX.md` | POPULATED (F-001..F-010) | hallazgos de auditoría y construcción con evidencia |
@@ -34,6 +34,7 @@
 - **CIERRE POST-F5 (2026-11-28):** validación ampliada conservando los estados publicados (`ff691d9` CRM / `7f6e908` cerebro): R11 primera ejecución real 11/11 (ráfaga 700 sin OOM), controles del puente frescos (runtime 24/24, SSE 6/6, respaldo→restauración 5/5, persistencia/crash PASS, adaptador↔cerebro real 19/19), contabilidad honesta 281 checks con evidencia individual / 0 FAIL — `ENTREGA_CIERRE_POSTF5.md`, commit `dc7d153`.
 - **REBRAND (2026-11-28):** identidad de marca única **CRM WhatsPower** (D-030): renombrado completo en 383 archivos + 4 rutas (`git mv`; paquetes `@whatspower/*`, env `CRM_WHATSPOWER_VERSION`/`WHATSPOWER_API_KEY`, cabeceras `x-whatspower-*`, MCP `configurar_whatspower`, imagen `ghcr.io/albra8/crm-whatspower`, specs `001-whatspower-core`, plugin `plugin/whatspower`); sin reescritura de historial; cerebro `7f6e908` intacto.
 - **PARTE B — ADR-001 (2026-12-01):** entregado como PROPUESTA (D-038, commit `ebad987`, con cancelación de `services/flows` y `services/campaigns`); revisión técnica A-012 con 2A/2B clonados y suites en verde (commit `a1c9ca8`); **APROBADO por el propietario con las enmiendas §10** (D-039): E-1..E-8 incorporadas al ADR, lockfile higienizado (H-06), licencias H-08 registradas. **B1 EJECUTADA (D-040)** y **B2/Parte C EJECUTADA (D-041)**; B3/B4 sin ejecutar. Lo posterior a D-041 (corrección de la caché, S7, auditorías A-013/A-014) queda en **D-042**.
+- **WORKER 2B + GUARDS + E-10 (2026-12-05, D-049):** ciclo T1-T4 del propietario tras el fallo «1 solo tick» del worker 2B: PR #4 ULTRA (bucle con cola vacía + pacing fuera del tick + esperas acotadas) y PR #8 CRM (smoke ineludible con BD de prueba obligatoria) — revisadas y correctas, congeladas; T1 bucle real (TB-01), T2 auditoría del guard de reentrada en los repos (worker y audio-player corregidos; backplane justificado por prueba), T3 espaciado por org por el ENGINE (H9-07 + tabla H9-05a/05b/06), T4 guarda E-10 (matriz fail-fast, `/api/health` con `crm_port_mode`/`mode_verified`); suite 2B **456/456** en la pila integrada, CI verde en las 7 PR; fusión a la espera del propietario — `SESSION_2026-12-05_WORKER_2B_GUARDAS_T1_T4.md`.
 
 ## Próximo hito
 

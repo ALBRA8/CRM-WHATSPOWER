@@ -1,8 +1,34 @@
 # TEST INDEX — inventario de pruebas
 
-**Última ejecución real:** 2026-11-27, sandbox de construcción, pnpm v9.15.9, Node v24.22.3.
+**Última ejecución real:** 2026-11-27, sandbox de construcción, pnpm v9.15.9, Node v24.22.3 (monorepo CRM). La última ejecución real del repo ULTRA (2B) es del **2026-12-05** (ver sección siguiente).
 **Regla:** los conteos se copian como «reportados» hasta reejecutarlos; los de
 esta tabla con fecha son resultados REALES de esta sesión (comando + salida).
+
+## Verificación de la pila T1-T4 del worker 2B (REAL, 2026-12-05, repo ULTRA)
+
+Sandbox de documentación, Node v24.23.0, `npm ci` limpia (0 vulnerabilidades). Pila integrada localmente: `fix/worker-ticks-esperas` (PR #4) + las cuatro ramas T1-T4 (`test/worker-bucle-real-campana-tardia`, `test/guard-reentrada-worker-t2`, `test/pacing-misma-org-t3`, `feat/guarda-despliegue-e10-t4`) → merge sin conflictos. La suite de 2B pasa de **438** (cierre B2, `0c32690`) a **456**: +4 TE-01..TE-04 (PR #4) y +14 de T1-T4.
+
+| Comando | Resultado real |
+|---|---|
+| `npm run tsc` | **exit=0** |
+| `npm run lint` | **0 errores** (1 aviso preexistente en scan-secrets) |
+| `npm test` | **456/456 · 64 suites · 0 fail · 0 skipped · exit=0** (46,7 s) |
+| los 4 archivos nuevos T1-T4 en aislado (`node --test …`) | **14/14** — TB-01 (bucle REAL, campaña tardía, SENT=2/2 SKIPPED=0) · TR-01/TR-02 (guard de reentrada: rechazo y síncrono) · H9-07 (dos campañas misma org, mismo ciclo) · R1-R8 + W1 + X1 (matriz E-10 con proceso hijo) |
+| `npm run build:all` | **exit=0** |
+
+Pruebas nuevas de este ciclo (inventario):
+
+| Archivo (repo ULTRA salvo indicación) | Pruebas | Garantía |
+|---|---|---|
+| `tests/persistent-worker-ticks-esperas.test.ts` (PR #4) | TE-01..TE-04 | el bucle sigue tick-eando con la cola vacía (el fallo «1 solo tick» queda congelado); el pacing se programa fuera del tick; esperas acotadas a 60 s |
+| `tests/wave2-fixes-h7-h10.test.ts` (PR #4, reescritas) | H9-05a/H9-05b (reescritas) + H9-06 | espaciado inter-SENT y PACING_DELAY como espera programada fuera del tick; compatibilidad sin `respectPacing` |
+| `tests/worker-bucle-real.test.ts` (T1, PR #5) | TB-01 | el bucle REAL (el de `npm run worker`, sin `/step`) procesa una campaña creada tras arrancar con la cola vacía; con el fallo reproducido la prueba falla en ambos caminos |
+| `tests/guard-reentrada-t2.test.ts` (T2, PR #6) | TR-01, TR-02 | el guard de reentrada se libera por identidad en los caminos de RECHAZO y SÍNCRONO; single-flight conservado |
+| `tests/pacing-misma-org-dos-campanas.test.ts` (T3, PR #7) | H9-07 | dos campañas de la misma org en el mismo ciclo: el ENGINE impone el intervalo mínimo (durable por BD); hueco real entre SENT de la org ≥ intervalo |
+| `tests/guarda-despliegue-e10.test.ts` (T4, PR #8) | R1-R8, W1, X1 | matriz de arranque E-10 fila a fila con proceso hijo; `/api/health` con `crm_port_mode`/`mode_verified`; el worker real también lleva la guarda; la BD no se contamina |
+| `apps/web/tests/unit/backplane-guard-reentrada.test.ts` (T2, CRM PR #9) | BG-01..BG-03 | el guard `s.starting` del backplane SSE libera siempre (clear fuera del cuerpo): camino síncrono, vuelo único y fallo del LISTEN, sin BD real |
+
+CI GitHub Actions (por API, 2026-12-05): ULTRA `ci=success` en `14fbd18` (#4), `82d2c19` (#5), `7c629d4` (#6), `b3de024` (#7), `5ccde78` (#8); CRM `verify=success` en `1661ed8` (#8 smoke) y `eb130e8` (#9). La fusión espera confirmación del propietario (D-049).
 
 ## Verificación Fase 4 — etapa 1 (REAL, 2026-11-27)
 
