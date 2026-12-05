@@ -370,19 +370,19 @@ describe("ecosistema:smoke — la red de seguridad (restauración ante cualquier
     db.exec(`
       CREATE TABLE campaigns (id TEXT PRIMARY KEY, organization_id TEXT, status TEXT);
       CREATE TABLE campaign_items (id TEXT PRIMARY KEY, campaign_id TEXT, status TEXT);
-      CREATE TABLE tracked_links (id TEXT PRIMARY KEY, campaign_id TEXT);
-      CREATE TABLE tracked_link_clicks (id TEXT PRIMARY KEY, tracked_link_id TEXT);
+      CREATE TABLE tracked_links (code TEXT PRIMARY KEY, campaign_id TEXT, target_url TEXT NOT NULL);
+      CREATE TABLE tracked_link_clicks (id TEXT PRIMARY KEY, code TEXT NOT NULL);
       CREATE TABLE realtime_leads (id TEXT PRIMARY KEY, campaign_id TEXT);
-      CREATE TABLE contact_fatigue (organization_id TEXT, phone TEXT, last_campaign_id TEXT);
+      CREATE TABLE contact_fatigue (phone TEXT PRIMARY KEY, last_campaign_id TEXT NOT NULL);
     `);
     db.prepare("INSERT INTO campaigns VALUES (?, ?, ?)").run("cmp_humo", ORG, "COMPLETED");
     db.prepare("INSERT INTO campaigns VALUES (?, ?, ?)").run("cmp_ajena", "org_otra", "RUNNING");
     db.prepare("INSERT INTO campaign_items VALUES (?, ?, ?)").run("it_1", "cmp_humo", "SKIPPED_NO_CONSENT");
     db.prepare("INSERT INTO campaign_items VALUES (?, ?, ?)").run("it_ajeno", "cmp_ajena", "PENDING");
-    db.prepare("INSERT INTO tracked_links VALUES (?, ?)").run("tl_1", "cmp_humo");
+    db.prepare("INSERT INTO tracked_links VALUES (?, ?, ?)").run("tl_1", "cmp_humo", "https://ejemplo.test/x");
     db.prepare("INSERT INTO tracked_link_clicks VALUES (?, ?)").run("click_1", "tl_1");
     db.prepare("INSERT INTO realtime_leads VALUES (?, ?)").run("rl_1", "cmp_humo");
-    db.prepare("INSERT INTO contact_fatigue VALUES (?, ?, ?)").run(ORG, "3215550009", "cmp_humo");
+    db.prepare("INSERT INTO contact_fatigue VALUES (?, ?)").run("3215550009", "cmp_humo");
     db.close();
 
     const resultado = await borrarCampana2B({ dbPath, campaignId: "cmp_humo" });
@@ -392,11 +392,13 @@ describe("ecosistema:smoke — la red de seguridad (restauración ante cualquier
     expect(cuenta("campaigns").n).toBe(1); // queda la ajena
     expect(cuenta("campaigns", "WHERE id = 'cmp_ajena'").n).toBe(1);
     expect(cuenta("campaign_items", "WHERE campaign_id = 'cmp_humo'").n).toBe(0);
+    expect(cuenta("campaign_items", "WHERE campaign_id = 'cmp_ajena'").n).toBe(1);
     expect(cuenta("tracked_links", "WHERE campaign_id = 'cmp_humo'").n).toBe(0);
     expect(cuenta("tracked_link_clicks").n).toBe(0);
     expect(cuenta("realtime_leads", "WHERE campaign_id = 'cmp_humo'").n).toBe(0);
-    const fatiga = check.prepare("SELECT last_campaign_id FROM contact_fatigue").get() as { last_campaign_id: string | null };
-    expect(fatiga.last_campaign_id).toBeNull();
+    // `contact_fatigue.last_campaign_id` es NOT NULL en el esquema real: la fila
+    // de la campana de humo se BORRA, no se deja con NULL.
+    expect(cuenta("contact_fatigue").n).toBe(0);
     check.close();
 
     const sinArchivo = await borrarCampana2B({ dbPath: join(dir, "no-existe.db"), campaignId: "cmp_humo" });
