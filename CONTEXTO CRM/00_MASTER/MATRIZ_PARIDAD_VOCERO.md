@@ -3,7 +3,7 @@
 **Proyecto:** Construcción del nuevo CRM SaaS multi-tenant
 **Fase:** 2 — Inventario funcional y matriz de paridad de VOCERO
 **Fecha:** 2026-11-27
-**Fuente:** `vocero-crm` v2.12.0 (commit auditado `aa90a81`), verificado por lectura directa de `src/`, `drizzle/`, `specs/`, `docs/` y `tests/`.
+**Fuente:** `vocero-crm` v2.12.2 (commits auditados: base `aa90a81` · 2.12.1 `538df5c` evaluada sin defecto local, registro en §3.13 · 2.12.2 `992ccd3`, fix `2d7de74`, portado por PR #17), verificado por lectura directa de `src/`, `drizzle/`, `specs/`, `docs/` y `tests/`.
 
 > **Estado tras la Fase 4 etapa 1 (2026-11-27):** VOCERO migrado íntegro a `apps/web`
 > sin cambios de código. `next build` compiló 142 rutas API + 28 páginas y el
@@ -246,6 +246,18 @@ Evidencia = ruta real en `vocero-crm`. Fase = fase del `ROADMAP_CONSTRUCCION.md`
 | L8 | **UTM generalizado / identificación de campañas y anuncios no-CTWA (formularios Meta Ads)** | Parcial en VOCERO (solo CTWA); el resto es nueva | Nueva/Adaptar | Attribution | F10 |
 
 ### 3.13 API pública, MCP y OAuth
+
+> **Fila de sincronización 2.12.1 (2026-12-05) — evaluada y descartada; afecta a M1, fila intacta.** El fix upstream `538df5c` era un renombrado de archivo (`api-keys-client.tsx` → `llaves-api-client.tsx`) para esquivar una colisión del build de producción de Next 15.5.28 en Linux: el módulo concatenado de `api-keys-client` con `oauth-apps` recibía el id `0`, el plugin del manifiesto lo trataba como falsy y excluía `ApiKeysClient` → «Application error» con `API_V1=on`. Veredicto en este repo: **evaluado en build de producción Linux; sin defecto local reproducible** — manifiesto de `/settings/api` con id real (`5428` en main; `502` tras el renombrado, ambos válidos), **0 módulos con id «0»**, componente presente en el chunk (marcador «Crear llave»); **renombrado no aplicado; PR #16 cerrada sin merge (`47b7238`)**. Complementos: `git log -S "api-keys-client"` → archivo e import nacieron juntos (`3a7a29a`) y nunca desajustaron; el propietario midió dev en su máquina real (200 OK, sin «Application error») — dev no puede discriminar este defecto: no hay manifiesto de cliente ni chunks minificados. Comandos reproducibles (next 15.5.29, Node 24), dentro de `apps/web`:
+>
+> ```
+> rm -rf .next && NODE_OPTIONS=--max-old-space-size=3072 API_V1=on ./node_modules/.bin/next build
+> # 1) el componente está en el manifiesto de la página (esperado: >=1)
+> grep -c "api-keys-client" ".next/server/app/(app)/settings/api/page_client-reference-manifest.js"
+> # 2) ningún módulo con id 0 — la condición del bug (esperado: 0)
+> grep -o '"id":0[,}]' ".next/server/app/(app)/settings/api/page_client-reference-manifest.js" | wc -l
+> # 3) el código del componente está en el chunk de la página (esperado: >=1 archivo)
+> grep -rl "Crear llave" .next/static/chunks/
+> ```
 
 | # | Capacidad VOCERO | Evidencia | Estrategia | Módulo destino | Fase |
 |---|---|---|---|---|---|
