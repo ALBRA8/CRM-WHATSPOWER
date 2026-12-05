@@ -5,6 +5,17 @@
 **Fecha:** 2026-11-27
 **Fuente:** `vocero-crm` v2.12.2 (commits auditados: base `aa90a81` · 2.12.1 `538df5c` evaluada sin defecto local · 2.12.2 `992ccd3`, fix `2d7de74`, portado por PR #17 — registro de ambas al final, «Sincronización con el upstream VOCERO»), verificado por lectura directa de `src/`, `drizzle/`, `specs/`, `docs/` y `tests/`.
 
+> **Sincronización VOCERO 2.12.2 (2026-12-05):** portado el fix `2d7de74`
+> «OAuth acepta `client_id` por URL (Client ID Metadata Document)» — p. ej.
+> Muse de Meta se presenta con la URL de su documento de metadatos y nunca
+> llama al registro dinámico; antes la pantalla de autorizar decía «Esta app
+> no está registrada en este negocio». En nuestra estructura vive en
+> `integrations/oauth/{cliente-por-url,red}.ts`; autorizar/token/revoke
+> traducen la URL al id local `vcu_…` sin descargar nada; tope de 30
+> descargas/hora por negocio; los metadatos anuncian
+> `client_id_metadata_document_supported`. Amplía las filas M6/M7 sin cambiar
+> su contrato: los clientes registrados siguen funcionando igual.
+
 > **Estado tras la Fase 4 etapa 1 (2026-11-27):** VOCERO migrado íntegro a `apps/web`
 > sin cambios de código. `next build` compiló 142 rutas API + 28 páginas y el
 > esquema conserva sus 43 tablas — la verificación de esta migración está en
