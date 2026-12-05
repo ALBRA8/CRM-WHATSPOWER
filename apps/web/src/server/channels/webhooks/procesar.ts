@@ -5,6 +5,7 @@ import { processMetaInstagramPayload } from "@/server/channels/instagram/ingest"
 import { processMetaPagePayload } from "@/server/channels/messenger/ingest";
 import { processZernioPayload } from "@/server/channels/zernio/dispatch";
 import { processQrEntrega } from "@/server/channels/whatsapp/qr/ingest";
+import { processTelegramPayload } from "@/server/channels/telegram/ingest";
 import { lanzarFalloDePrueba } from "@/server/platform/dev/webhook-fallo";
 import type { FuenteWebhook } from "./eventos";
 
@@ -32,10 +33,14 @@ export async function procesarFuente(
       return processMetaPagePayload(payload);
     case "zernio":
       return processZernioPayload(payload);
-    case "whatsapp_qr":
+    case "whatsapp_qr": {
       // 080 — La entrega firmada del puente: mismo camino que Meta, con el
       // orgId que ya validó la ruta.
       return processQrEntrega(payload as Parameters<typeof processQrEntrega>[0]);
+    }
+    case "telegram":
+      // 081 — El envoltorio { botId, update } que armó la ruta del webhook.
+      return processTelegramPayload(payload);
   }
 }
 

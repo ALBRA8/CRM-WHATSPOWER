@@ -14,7 +14,7 @@ import { BlockList, isIP } from "node:net";
  */
 
 /** De dónde llegó el adjunto: decide qué hosts se aceptan al bajarlo. */
-export type OrigenRemoto = "meta" | "zernio";
+export type OrigenRemoto = "meta" | "zernio" | "telegram";
 
 /** Tipos de adjunto que tienen archivo y se copian. */
 export type KindRemoto = "image" | "video" | "audio" | "document" | "sticker";

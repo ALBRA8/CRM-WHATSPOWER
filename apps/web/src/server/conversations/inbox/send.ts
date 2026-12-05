@@ -32,6 +32,13 @@ import {
   type TiktokCredentials,
 } from "@/server/channels/tiktok/credentials";
 import { sendTiktokText } from "@/server/channels/tiktok/send";
+import { TG_PREFIX } from "@/server/conversations/inbox/identity";
+import {
+  getTelegramCredentialsByOrg,
+  markTelegramReconnectRequired,
+  type TelegramCredentials,
+} from "@/server/channels/telegram/credentials";
+import { sendTelegramMessage } from "@/server/channels/telegram/send";
 import { prepararAudioSaliente } from "@/server/channels/whatsapp/nota-de-voz";
 import {
   getQrConnectionByOrg,
@@ -113,6 +120,8 @@ type SendTarget = {
   messenger?: MessengerCredentials;
   /** 022: presente solo en conversaciones de TikTok. */
   tiktok?: TiktokCredentials;
+  /** 081: presente solo en conversaciones de Telegram. */
+  telegram?: TelegramCredentials;
   /**
    * 080: presente solo cuando el canal de WhatsApp sale por la conexión por
    * QR (protocolo de WhatsApp Web). Solo si NO hay credenciales de Meta: la
@@ -313,6 +322,41 @@ async function prepareSend(
       destinatario: { to: ttRecipient },
       recipient: ttRecipient,
       tiktok: ttCreds,
+    };
+  }
+
+  // 081: Telegram. Sin ventana de 24 h ni plantillas ni tope de mensajes: lo
+  // declara la capacidad del canal y el núcleo lo pregunta — ninguna regla de
+  // WhatsApp incrustada aquí. La única condición es que el bot esté conectado:
+  // un bot no puede escribirle primero a quien no le escribió, así que toda
+  // conversación de Telegram nace de un entrante.
+  if (row.conversation.channel === "telegram") {
+    if (!isChannelEnabled("telegram")) {
+      throw new SendError(
+        "not_connected",
+        "El canal de Telegram está desactivado en esta instancia"
+      );
+    }
+    const tgCreds = await getTelegramCredentialsByOrg(organizationId);
+    if (!tgCreds) {
+      throw new SendError("not_connected", "No hay bot de Telegram conectado");
+    }
+    if (tgCreds.status === "reconnect_required") {
+      throw new SendError(
+        "reconnect_required",
+        "El token del bot de Telegram expiró o fue rotado: reconecta el bot en Configuración"
+      );
+    }
+    const chatId = row.contact.waIdentity.startsWith(TG_PREFIX)
+      ? row.contact.waIdentity.slice(TG_PREFIX.length)
+      : row.contact.waIdentity;
+    return {
+      conversation: row.conversation,
+      credentials: null,
+      // Telegram no pasa por la Graph API de WhatsApp.
+      destinatario: { to: chatId },
+      recipient: chatId,
+      telegram: tgCreds,
     };
   }
 
@@ -583,9 +627,11 @@ export async function sendText(input: {
       ? await callMessengerSend(target, text)
       : target.tiktok
         ? await callTiktokSend(target, text)
-        : target.qr
-          ? await callQrSend(target, text, cita?.message.waMessageId ?? null)
-          : await enviarPorWhatsappConRespaldo();
+        : target.telegram
+          ? await callTelegramSend(target, text)
+          : target.qr
+            ? await callQrSend(target, text, cita?.message.waMessageId ?? null)
+            : await enviarPorWhatsappConRespaldo();
 
   const messageId = await persistOutbound({
     organizationId: input.organizationId,
@@ -1092,6 +1138,43 @@ async function callTiktokSend(target: SendTarget, text: string): Promise<string>
         throw new SendError(
           "meta_unavailable",
           "TikTok no está disponible en este momento; intenta de nuevo"
+        );
+      }
+      throw new SendError("meta_error", err.message);
+    }
+    throw err;
+  }
+}
+
+/**
+ * 081 — Envío por el canal de Telegram. Mismo vocabulario de SendError que
+ * los demás canales. El tope de 4,096 caracteres ya se comprobó en `sendText`
+ * ANTES de llegar aquí: si el texto no cabe, no se llama a Telegram.
+ */
+async function callTelegramSend(target: SendTarget, text: string): Promise<string> {
+  const creds = target.telegram!;
+
+  try {
+    const res = await sendTelegramMessage({
+      credentials: creds,
+      // El contacto vive como `tg:<chatId>`: el chat privado ES la conversación.
+      chatId: target.recipient,
+      text,
+    });
+    return res.platformMessageId;
+  } catch (err) {
+    if (err instanceof MetaApiError) {
+      if (err.isAuthError) {
+        await markTelegramReconnectRequired(creds.organizationId);
+        throw new SendError(
+          "reconnect_required",
+          "El token del bot de Telegram dejó de servir: reconecta el bot"
+        );
+      }
+      if (err.status === 0 || err.status >= 500) {
+        throw new SendError(
+          "meta_unavailable",
+          "Telegram no está disponible en este momento; intenta de nuevo"
         );
       }
       throw new SendError("meta_error", err.message);

@@ -66,8 +66,14 @@ describe("los contratos zod de la superficie", () => {
     expect(consentimientoConsultaSchema.safeParse({ contacto: "5215512345678" }).success).toBe(true);
     expect(consentimientoConsultaSchema.parse({ contacto: "x" }).channel).toBe(CANAL_DEFAULT);
     expect(
-      consentimientoConsultaSchema.safeParse({ contacto: "x", channel: "telegram" }).success
+      consentimientoConsultaSchema.safeParse({ contacto: "x", channel: "fax" }).success
     ).toBe(false);
+  });
+
+  it("081 — Telegram es un canal de consentimiento propio: una baja de Telegram no es una baja de WhatsApp", () => {
+    expect(
+      consentimientoConsultaSchema.safeParse({ contacto: "tg:123456789", channel: "telegram" }).success
+    ).toBe(true);
   });
 
   it("POST consentimiento exige contacto y consentido booleano", () => {

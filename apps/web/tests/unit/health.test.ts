@@ -72,9 +72,10 @@ describe("features: las banderas de despliegue", () => {
 
   it("un typo no enciende nada: dice lo que la app hace, no lo que se escribió", () => {
     // Mismos parsers que usan las rutas para responder 404: si aquí dijera
-    // `true` y la agenda respondiera 404, el health mentiría.
+    // `true` y la agenda respondiera 404, el health mentiría. (Antes el typo
+    // de ejemplo era "telegram": desde la 081 es un canal real del catálogo.)
     expect(
-      healthFeatures({ AGENDA: "onn", CHANNELS: "telegram", ATRIBUCION: "off" })
+      healthFeatures({ AGENDA: "onn", CHANNELS: "telegama", ATRIBUCION: "off" })
     ).toEqual({ agenda: false, channels: ["whatsapp"], atribucion: false, media: "disco" });
   });
 });

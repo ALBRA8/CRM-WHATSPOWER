@@ -5,6 +5,7 @@ import { scoped } from "@/lib/db/tenant";
 import { enabledChannels } from "@/server/channels/enabled";
 import { getInstagramCredentialsByOrg } from "@/server/channels/instagram/credentials";
 import { getMessengerCredentialsByOrg } from "@/server/channels/messenger/credentials";
+import { getTelegramCredentialsByOrg } from "@/server/channels/telegram/credentials";
 import { getCredentialsByOrg } from "@/server/channels/whatsapp/credentials";
 import { webhookVerifyToken } from "@/server/channels/whatsapp/webhook-url";
 import {
@@ -38,7 +39,8 @@ import {
 export type ChannelStatus = {
   channel: Channel;
   connected: boolean;
-  source: "meta" | "zernio" | null;
+  /** 081: «bot_api» para Telegram, que no es ni Meta ni Zernio. */
+  source: "meta" | "zernio" | "bot_api" | null;
   /** La cuenta, el número o la página, como lo reconoce una persona. */
   account: string | null;
   status: "connected" | "reconnect_required" | null;
@@ -109,11 +111,12 @@ function saludDe(conn: ZernioConnection, lectura: Lectura): ChannelStatus["healt
 
 export async function channelsStatus(organizationId: string): Promise<ChannelStatus[]> {
   const encendidos = enabledChannels();
-  const [ultimos, wa, ig, fb, zernio] = await Promise.all([
+  const [ultimos, wa, ig, fb, tg, zernio] = await Promise.all([
     lastInboundByChannel(organizationId),
     getCredentialsByOrg(organizationId),
     encendidos.has("instagram") ? getInstagramCredentialsByOrg(organizationId) : null,
     encendidos.has("messenger") ? getMessengerCredentialsByOrg(organizationId) : null,
+    encendidos.has("telegram") ? getTelegramCredentialsByOrg(organizationId) : null,
     zernioConnectionsOfOrg(organizationId),
   ]);
 
@@ -165,6 +168,20 @@ export async function channelsStatus(organizationId: string): Promise<ChannelSta
         : channel === "messenger" && fb?.source === "meta"
           ? { account: fb.pageName ?? fb.pageId, status: fb.status }
           : null;
+
+    // 081 — Telegram: su propia fila, fuera de los caminos de Meta y Zernio.
+    if (channel === "telegram") {
+      filas.push({
+        ...base,
+        connected: Boolean(tg),
+        source: tg ? "bot_api" : null,
+        account: tg ? (tg.username ? `@${tg.username}` : `bot ${tg.botId}`) : null,
+        status: tg?.status ?? null,
+        health: null,
+      });
+      continue;
+    }
+
     filas.push({
       ...base,
       connected: Boolean(meta),
