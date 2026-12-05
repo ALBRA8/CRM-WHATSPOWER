@@ -148,6 +148,31 @@ export const CHANNEL_CAPABILITIES: Record<Channel, ChannelCapabilities> = {
     deliveryReceipts: false,
     quoteReplies: false,
   },
+  /**
+   * 081: Telegram por la Bot API oficial (webhook). Lo que NO tiene: ventana
+   * de 24 h (`windowMs: null` — `windowMsFor` devuelve Infinity y la puerta de
+   * la ventana nunca cierra), plantillas, etiqueta de agente humano ni límite
+   * de mensajes por cliente. La Bot API sí admite fotos y documentos
+   * (`sendPhoto`/`sendDocument`), pero el envío de adjuntos del CRM sigue
+   * cerrado para este canal hasta que exista el camino de subida (spec 081,
+   * D7): se declara `outboundMedia: false` y el compositor no lo ofrece.
+   * El texto se mide en CARACTERES: es como el Bot API aplica su tope de
+   * 4,096, y `sendText` falla antes de llamar a Telegram.
+   */
+  telegram: {
+    label: CHANNEL_LABEL.telegram,
+    windowMs: null,
+    outsideWindow: "none",
+    humanAgentWindowMs: null,
+    textFormat: "plain",
+    maxTextBytes: null,
+    maxTextChars: 4096,
+    maxOutboundPerWindow: null,
+    outboundMedia: false,
+    structuredMessages: false,
+    deliveryReceipts: false,
+    quoteReplies: false,
+  },
 };
 
 /**

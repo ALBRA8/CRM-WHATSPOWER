@@ -58,9 +58,11 @@ function evento(over: Record<string, unknown> = {}) {
 }
 
 describe("022 · TikTok en el catálogo de canales", () => {
-  it("existe, va al final, se enciende con CHANNELS y tiene nombre y distintivo", () => {
+  it("existe, se enciende con CHANNELS y tiene nombre y distintivo", () => {
     expect(isChannel("tiktok")).toBe(true);
-    expect(CHANNEL_ORDER.at(-1)).toBe("tiktok");
+    // 081 — Telegram llega después (canal más nuevo); TikTok ya no es el último.
+    expect(CHANNEL_ORDER.at(-1)).toBe("telegram");
+    expect(CHANNEL_ORDER.indexOf("tiktok")).toBeLessThan(CHANNEL_ORDER.indexOf("telegram"));
     expect(CHANNEL_LABEL.tiktok).toBe("TikTok");
     expect(parseChannels("whatsapp,tiktok").has("tiktok")).toBe(true);
     expect(parseChannels("whatsapp,instagram,messenger").has("tiktok")).toBe(false);

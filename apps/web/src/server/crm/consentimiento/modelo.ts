@@ -10,7 +10,13 @@ import { z } from "zod";
  * viva, tampoco (aunque haya consentimiento). Toda duda = no enviar.
  */
 
-export const CANALES = ["whatsapp", "instagram", "messenger", "tiktok"] as const;
+export const CANALES = [
+  "whatsapp",
+  "instagram",
+  "messenger",
+  "tiktok",
+  "telegram",
+] as const;
 export type Canal = (typeof CANALES)[number];
 export const CANAL_DEFAULT: Canal = "whatsapp";
 
@@ -31,7 +37,7 @@ export function parseCanal(raw: string): Canal {
 
 export function normalizarContacto(entrada: string): string {
   const s = entrada.trim();
-  const conPrefijo = /^(bsuid|ig|tt|fb):(.+)$/i.exec(s);
+  const conPrefijo = /^(bsuid|ig|tt|fb|tg):(.+)$/i.exec(s);
   const prefijo = conPrefijo?.[1];
   const resto = conPrefijo?.[2];
   if (prefijo && resto) return `${prefijo.toLowerCase()}:${resto.trim()}`;

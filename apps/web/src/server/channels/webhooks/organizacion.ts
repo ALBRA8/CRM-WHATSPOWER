@@ -5,6 +5,7 @@ import {
 } from "@/server/channels/whatsapp/credentials";
 import { getInstagramCredentialsByIgUserId } from "@/server/channels/instagram/credentials";
 import { getMessengerCredentialsByPageId } from "@/server/channels/messenger/credentials";
+import { getTelegramCredentialsByBotId } from "@/server/channels/telegram/credentials";
 import { normalizeMetaPagePayload } from "@/server/channels/messenger/ingest";
 import { zernioTargetChannel } from "@/server/channels/zernio/dispatch";
 import { findZernioConnection } from "@/server/channels/zernio/conexiones";
@@ -27,6 +28,8 @@ export type Buscadores = {
   porIgUserId: (id: string) => Promise<{ organizationId: string } | null>;
   porPageId: (id: string) => Promise<{ organizationId: string } | null>;
   porCuentaZernio: (evt: ZernioEvent) => Promise<{ organizationId: string } | null>;
+  /** 081: el bot que la capa 1 del webhook resolvió por el secreto de la URL. */
+  porBotIdTelegram: (botId: string) => Promise<{ organizationId: string } | null>;
 };
 
 const buscadoresReales: Buscadores = {
@@ -40,6 +43,7 @@ const buscadoresReales: Buscadores = {
     const found = await findZernioConnection(canal, evt.account);
     return found ? { organizationId: found.connection.organizationId } : null;
   },
+  porBotIdTelegram: getTelegramCredentialsByBotId,
 };
 
 /** La primera organización que se resuelva: una entrega trae una sola cuenta. */
@@ -82,10 +86,18 @@ export async function resolverOrganizacion(
       const found = await b.porCuentaZernio(payload as ZernioEvent);
       return found?.organizationId ?? null;
     }
-    case "whatsapp_qr":
+    case "whatsapp_qr": {
       // 080 — La entrega del puente lleva el orgId firmado (HMAC del
       // secreto del puente, ventana ±300 s): la ruta ya lo validó. Aquí no
       // hay teléfono ni cuenta que buscar.
       return (payload as { orgId?: string }).orgId ?? null;
+    }
+    case "telegram": {
+      // 081 — El update de Telegram no identifica al bot: el envoltorio que
+      // la ruta armó lleva el bot que resolvió por el secreto de la URL.
+      const botId = (payload as { botId?: string }).botId;
+      if (!botId) return null;
+      return (await b.porBotIdTelegram(botId))?.organizationId ?? null;
+    }
   }
 }

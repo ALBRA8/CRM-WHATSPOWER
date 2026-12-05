@@ -59,6 +59,13 @@ export const envSchema = z.object({
   // Ej.: CHANNELS=whatsapp,instagram,messenger. Sin ella, la instancia es solo
   // WhatsApp y las superficies de los demas canales responden 404.
   CHANNELS: z.string().optional(),
+  // 081: base de la Bot API oficial de Telegram. Solo se sobreescribe para
+  // apuntar al mock en el e2e (api/dev/telegram-mock); en producción se usa
+  // la real. El token del bot va cifrado en la base, no aquí.
+  TELEGRAM_BOT_API_BASE_URL: z
+    .string()
+    .url()
+    .default("https://api.telegram.org"),
   // 015: motor de agenda. Apagado por defecto — sin el, toda la superficie de
   // agenda responde 404 y la UI no la menciona. Ej.: AGENDA=on
   AGENDA: z.string().optional(),

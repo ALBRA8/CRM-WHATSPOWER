@@ -133,7 +133,7 @@ export const contact = pgTable(
      * 014: canal por el que vive este contacto. Aditivo y con default: toda
      * fila existente sigue significando exactamente lo mismo.
      */
-    channel: text("channel", { enum: ["whatsapp", "instagram", "messenger", "tiktok"] })
+    channel: text("channel", { enum: ["whatsapp", "instagram", "messenger", "tiktok", "telegram"] })
       .notNull()
       .default("whatsapp"),
     /**
@@ -447,7 +447,7 @@ export const conversation = pgTable(
      * 014: canal de la conversacion. Denormalizado del contacto a proposito:
      * el ruteo de salida y el filtro de la bandeja lo leen en cada mensaje.
      */
-    channel: text("channel", { enum: ["whatsapp", "instagram", "messenger", "tiktok"] })
+    channel: text("channel", { enum: ["whatsapp", "instagram", "messenger", "tiktok", "telegram"] })
       .notNull()
       .default("whatsapp"),
     /**
@@ -846,6 +846,53 @@ export const tiktokCredentials = pgTable(
   (t) => [
     uniqueIndex("tiktok_credentials_org_uq").on(t.organizationId),
     uniqueIndex("tiktok_credentials_account_ref_uq").on(t.accountRef),
+  ]
+);
+
+/**
+ * 081 — Credenciales del canal de Telegram: el token del bot, cifrado con el
+ * mismo AES-256-GCM que los demás canales. Tabla explícita como la de
+ * Instagram y Messenger: unas credenciales tienen forma fija y conocida.
+ *
+ * `botId` es el prefijo numérico del token (público por naturaleza: aparece
+ * en las URLs de la Bot API) y es la llave ESTABLE del bot: sobrevive a una
+ * rotación del token, que solo cambia el secreto de la cola. Por él se
+ * deduplica la ingesta (`update_id` es único por bot) y se enruta el evento
+ * guardado. `webhookToken` es el secreto que Telegram manda de vuelta en
+ * `X-Telegram-Bot-Api-Secret-Token` y que forma el segmento secreto de la
+ * URL: se guarda cifrado y con su SHA-256 en claro para poder BUSCARLO sin
+ * descifrar.
+ */
+export const telegramCredentials = pgTable(
+  "telegram_credentials",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** Id numérico del bot: prefijo del token, estable entre rotaciones. */
+    botId: text("bot_id").notNull(),
+    /** @usuario del bot, según getMe al conectar; solo para enseñarlo. */
+    username: text("username"),
+    botTokenCipher: text("bot_token_cipher").notNull(),
+    botTokenIv: text("bot_token_iv").notNull(),
+    botTokenTag: text("bot_token_tag").notNull(),
+    /** Secreto del webhook, cifrado (se re-usa para re-registrar setWebhook). */
+    webhookTokenCipher: text("webhook_token_cipher").notNull(),
+    webhookTokenIv: text("webhook_token_iv").notNull(),
+    webhookTokenTag: text("webhook_token_tag").notNull(),
+    /** SHA-256 del secreto del webhook: el índice por el que enruta la entrega. */
+    webhookTokenHash: text("webhook_token_hash").notNull(),
+    status: text("status", { enum: ["connected", "reconnect_required"] })
+      .notNull()
+      .default("connected"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("telegram_credentials_org_uq").on(t.organizationId),
+    uniqueIndex("telegram_credentials_bot_uq").on(t.botId),
+    uniqueIndex("telegram_credentials_webhook_token_uq").on(t.webhookTokenHash),
   ]
 );
 
@@ -1503,7 +1550,7 @@ export const webhookEvent = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     /** Quién lo procesa: el adaptador del canal y la fuente. */
     fuente: text("fuente", {
-      enum: ["whatsapp", "whatsapp_qr", "meta_instagram", "meta_messenger", "zernio"],
+      enum: ["whatsapp", "whatsapp_qr", "meta_instagram", "meta_messenger", "zernio", "telegram"],
     }).notNull(),
     payload: jsonb("payload").notNull(),
     /** SHA-256 del cuerpo crudo: la misma entrega dos veces es una fila. */
@@ -1857,7 +1904,7 @@ export const contactConsent = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     channel: text("channel", {
-      enum: ["whatsapp", "instagram", "messenger", "tiktok"],
+      enum: ["whatsapp", "instagram", "messenger", "tiktok", "telegram"],
     })
       .notNull()
       .default("whatsapp"),
@@ -1903,7 +1950,7 @@ export const contactSuppression = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     channel: text("channel", {
-      enum: ["whatsapp", "instagram", "messenger", "tiktok"],
+      enum: ["whatsapp", "instagram", "messenger", "tiktok", "telegram"],
     })
       .notNull()
       .default("whatsapp"),
