@@ -400,6 +400,12 @@ matriz.
   renombrado — ambos válidos e incluidos), **0 entradas con id «0»**, y el código del
   componente está en el chunk de la página (marcador «Crear llave»). El renombrado es
   aquí conductualmente neutro: no hay defecto que corregir.
+- **Versión de Next (por si alguien reabre el caso):** `package.json` declara
+  `^15.5.28`, pero el lockfile fija **15.5.29** y es la que instala la imagen
+  (`--frozen-lockfile`). El defecto descrito es de **15.5.28**: una instalación
+  reproducible de este repo no lo trae. Si alguna vez aparece «Application error» en
+  la imagen, lo primero es mirar la versión real de Next en el contenedor y correr
+  los comandos de abajo; no aplicar el renombrado por reflejo.
 - `git log -S "api-keys-client"`: archivo e import nacieron juntos (`3a7a29a`) y nunca
   desajustaron.
 - Medición del propietario en su máquina real (dev): 200 OK sin «Application error» —
