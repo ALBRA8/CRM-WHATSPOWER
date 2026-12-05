@@ -880,6 +880,7 @@ async function main() {
       // «procesar» del Studio): cada /step ejecuta los chequeos JIT contra el
       // dueño (consentimiento/candados en el CRM, con su eco de organización).
       let estado = null
+      let ultimoEstado = null
       for (let i = 0; i < 12 && !estado; i++) {
         await fetch(`http://127.0.0.1:${PUERTO_2B}/api/campaigns/${campaignId}/step`, {
           method: 'POST',
@@ -893,6 +894,13 @@ async function main() {
         if (!r.ok) continue
         const body = await r.json()
         const c = body.campaign ?? body
+        ultimoEstado = String(c.status ?? '?')
+        // 2B pausa la campaña fuera del horario de envío: es una regla del
+        // producto (no se manda WhatsApp de madrugada), no un fallo del
+        // cableado. Sin esto el smoke decía «no cicló» y parecía un bug del JIT.
+        if (ultimoEstado === 'PAUSED_OFF_HOURS') {
+          throw new Error('la campaña quedó PAUSED_OFF_HOURS (fuera de horario de envío permitido por 2B): el chequeo JIT no se ejecuta; repite en horario comercial o ajusta el horario de 2B')
+        }
         const resueltos = Number(c.sentCount ?? 0) + Number(c.failedCount ?? 0) + Number(c.skippedCount ?? 0)
         if (Number(c.totalTargets ?? 0) > 0 && resueltos >= Number(c.totalTargets ?? 0)) {
           estado = { c, items: body.items ?? [] }
@@ -900,7 +908,7 @@ async function main() {
           await new Promise((r2) => setTimeout(r2, 2000))
         }
       }
-      if (!estado) throw new Error('la campaña no cicló con los pasos /step en 12 intentos')
+      if (!estado) throw new Error(`la campaña no cicló con los pasos /step en 12 intentos (último estado: ${ultimoEstado ?? '?'})`)
       const enviados = Number(estado.c.sentCount ?? 0)
       const saltados = Number(estado.c.skippedCount ?? 0)
       const conMismatch = estado.items.some((i) => String(i.error_reason ?? '').includes('TENANT_MISMATCH'))
