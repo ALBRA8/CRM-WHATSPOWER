@@ -109,7 +109,12 @@ async function salud(url) {
     // compilando o el disco ocupado, /api/health tarda 1,6-6 s y el smoke
     // declaraba «caído» un servicio que estaba perfectamente vivo. Un falso
     // negativo aquí invalida toda la prueba, así que se da margen. (23d53b3)
-    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+    //
+    // 10 s tampoco basta cuando `next dev` compila la ruta en frío: medido en
+    // este PC, /api/health tras cambiar de rama tardó **31,9 s** (y 26-32 s en
+    // varias tomas) y el paso 0 daba el CRM por caído. El probe solo pregunta
+    // «¿está el servicio?»; esperar de más no debilita ninguna aserción.
+    const res = await fetch(url, { signal: AbortSignal.timeout(60_000) })
     return res.ok
   } catch {
     return false
@@ -360,11 +365,13 @@ export async function limpiarDatosHumo(sql, orgId, inventario) {
   const contactos = [...(inventario?.contactos ?? [])]
   const telefonos = [...(inventario?.telefonos ?? [])]
   const etapas = [...(inventario?.etapas ?? [])]
-  // 1) Contactos del humo (por id capturado y por teléfono). Las foráneas
+  // 1) Contactos del humo (por id capturado y por identidad). Las foráneas
   //    cascadean: conversation → message/dispatch, lead → historial de etapas.
+  //    OJO: la columna es `wa_identity` (contrato publicado), NO `identity`:
+  //    con el nombre equivocado la sentencia entera falla y no se borra nada.
   if (contactos.length > 0 || telefonos.length > 0) {
     try {
-      const r = await sql`DELETE FROM contact WHERE organization_id = ${orgId} AND (id = ANY(${contactos}) OR identity = ANY(${telefonos}))`
+      const r = await sql`DELETE FROM contact WHERE organization_id = ${orgId} AND (id = ANY(${contactos}) OR wa_identity = ANY(${telefonos}))`
       borrados.push(`${Number(r?.count ?? 0)} contacto(s) con conversaciones, mensajes, leads y despachos en cascada`)
     } catch (e) {
       errores.push(`contactos: ${e instanceof Error ? e.message : String(e)}`)
@@ -377,14 +384,41 @@ export async function limpiarDatosHumo(sql, orgId, inventario) {
   } catch (e) {
     errores.push(`contactos etiquetados: ${e instanceof Error ? e.message : String(e)}`)
   }
-  // 2) Etapas de humo del pipeline (sus leads ya se fueron con los contactos).
-  if (etapas.length > 0) {
-    try {
-      const r = await sql`DELETE FROM pipeline_stage WHERE organization_id = ${orgId} AND (id = ANY(${etapas}) OR name LIKE 'SMOKE_%')`
-      borrados.push(`${Number(r?.count ?? 0)} etapa(s) SMOKE_* del pipeline`)
-    } catch (e) {
-      errores.push(`etapas del pipeline: ${e instanceof Error ? e.message : String(e)}`)
+  // 2) Etapas de humo del pipeline. Antes de borrarlas hay que SOLTAR a los
+  //    leads que las referencian (FK `lead_stage_id_pipeline_stage_id_fk`): el
+  //    paso 3 del smoke mueve un lead a SMOKE_AVANZAR a propósito, así que el
+  //    borrado directo siempre chocaba. Se buscan por id capturado Y por
+  //    nombre (las etapas son idempotentes: una corrida anterior pudo dejarlas
+  //    y esta no las vuelve a crear), se reasignan sus leads a la primera etapa
+  //    abierta que NO sea de humo y solo entonces se borran. Si no hay refugio,
+  //    se dejan: mejor un residuo inocuo que romper el pipeline del negocio.
+  try {
+    const objetivos = (
+      await sql`
+        SELECT id FROM pipeline_stage
+         WHERE organization_id = ${orgId} AND (id = ANY(${etapas}) OR name LIKE 'SMOKE_%')
+      `
+    ).map((r) => r.id)
+    if (objetivos.length > 0) {
+      const [refugio] = await sql`
+        SELECT id FROM pipeline_stage
+         WHERE organization_id = ${orgId} AND name NOT LIKE 'SMOKE_%'
+         ORDER BY position
+         LIMIT 1
+      `
+      if (!refugio?.id) {
+        errores.push('etapas del pipeline: no hay una etapa no-humo a la que soltar los leads; se dejan como están')
+      } else {
+        await sql`
+          UPDATE lead SET stage_id = ${refugio.id}
+           WHERE organization_id = ${orgId} AND stage_id = ANY(${objetivos})
+        `
+        const r = await sql`DELETE FROM pipeline_stage WHERE id = ANY(${objetivos})`
+        borrados.push(`${Number(r?.count ?? 0)} etapa(s) SMOKE_* del pipeline (leads devueltos a «${refugio.id}»)`)
+      }
     }
+  } catch (e) {
+    errores.push(`etapas del pipeline: ${e instanceof Error ? e.message : String(e)}`)
   }
   return { borrados, errores }
 }
