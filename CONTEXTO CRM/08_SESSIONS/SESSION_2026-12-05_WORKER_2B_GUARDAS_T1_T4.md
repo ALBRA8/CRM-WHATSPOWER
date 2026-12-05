@@ -24,8 +24,10 @@ Las tareas T1-T4 llegaron ejecutadas y empujadas como PRs abiertas (sesión de c
 | ULTRA | #8 (T4) | `feat/guarda-despliegue-e10-t4` → `fix/worker-ticks-esperas` | `src/crmport/guarda.ts` + server/worker + 217 líneas de prueba, commit `5ccde78` | `ci=success` |
 | CRM | **#8** (congelada) | `fix/smoke-robusto` → `main` | smoke ineludible + datos etiquetados + BD de prueba obligatoria, commits `490e4d7`/`00205ef`/`1661ed8` | `verify=success` |
 | CRM | #9 (T2) | `fix/guard-reentrada-auditoria-t2` → `main` | audio-player corregido + backplane justificado por prueba, commit `eb130e8` | `verify=success` |
+| 2A | #3 (T2) | `test/guard-planificador-t2` → `main` | justificación del guard del planificador (`tests/planificador-guards.test.ts`, +113), commit `47f973b` | `ci=success` |
+| 2A | #4 (T4) | `feat/guarda-despliegue-e10-t4` → `main` | guarda E-10 en 2A (`src/crmport/guarda.ts` + `src/server.ts`, con `/health` → `despliegue`/`crm_port_mode`/`mode_verified`) + 199 líneas de prueba, commit `5fd0034` | `ci=success` |
 
-Verificado por git (padres de commits): **las cuatro ramas T1-T4 salen independientes entre sí, todas sobre `14fbd18`** (la punta de la PR #4). El orden de fusión exige solo que la #4 entre primero; después #5/#6/#7/#8 son independientes. En CRM, la #9 es independiente de la #8.
+Verificado por git (padres de commits): **las cuatro ramas T1-T4 salen independientes entre sí, todas sobre `14fbd18`** (la punta de la PR #4). El orden de fusión exige solo que la #4 entre primero; después #5/#6/#7/#8 son independientes. En CRM, la #9 es independiente de la #8. En 2A (`WHATSPOWER`), **#3 y #4 salen de `main`** y son independientes entre sí y del resto de la pila.
 
 ## 3. La reparación del defecto «1 solo tick» (PR #4 ULTRA, congelada — revisada y correcta)
 
@@ -57,6 +59,7 @@ Resultado real (2026-12-05): `✔ TB-01: cola vacía → ticks continúan; la ca
 | ULTRA (worker 2B, `persistent-worker.ts`) | guard de reentrada del tick | **CORREGIDA** en la PR #4 (limpieza desde fuera, con identidad) | `tests/guard-reentrada-t2.test.ts`: `TR-01` (un tick que LANZA libera el guard; la siguiente `runOnce` ejecuta un tick NUEVO — con el patrón antiguo la rejection quedaba atrapada y todas las llamadas devolvían la misma rejection para siempre) y `TR-02` (un tick SÍNCRONO no deja la promesa pegada; llamadas concurrentes comparten el mismo tick en vuelo) |
 | CRM (`apps/web/src/components/inbox/audio-player.tsx`) | guard `cargando.current` limpiaba DENTRO del `catch` del cuerpo async | **CORREGIDA** (PR #9): la limpieza sale del cuerpo y con chequeo de identidad — solo si FALLÓ (con éxito la promesa resuelta se conserva como caché de «ya cargado», comportamiento previo intacto) | si la carga llegase a fallar sin ningún `await`, la promesa asentada quedaba pegada y jamás se reintentaría una carga fallida |
 | CRM (`apps/web/src/server/backplane/` — backplane SSE `s.starting`) | `s.starting = start().finally(() => { s.starting = null })` | **JUSTIFICADA POR PRUEBA** (PR #9, código intacto): el clear vive FUERA del cuerpo (como continuación `.finally`), corre SIEMPRE como microtarea DESPUÉS de la asignación síncrona — el guard jamás atrapa una promesa ya asentada | `apps/web/tests/unit/backplane-guard-reentrada.test.ts` (117 líneas): `BG-01` camino SÍNCRONO sin `DATABASE_URL` — la 2ª llamada arranca de nuevo; `BG-02` vuelo único — llamadas concurrentes comparten LA MISMA promesa y un solo LISTEN; `BG-03` fallo del LISTEN — el guard se libera y el reintento abre un intento NUEVO (doble controlado del módulo `postgres`; corre en CI sin BD) |
+| 2A (`WHATSPOWER`, planificador) | guard `busy` **booleano**, fijado ANTES del cuerpo async y liberado fuera de él | **SIN EL PATRÓN PELIGROSO** (justificado, PR #3): no hay promesa en vuelo que limpiar dentro del cuerpo — un booleano no puede atrapar una promesa ya asentada | `tests/planificador-guards.test.ts` (+113): `PG-01` pasadas secuenciales sobre colas vacías — el guard se libera tras cada pasada (el bucle sigue); `PG-02` pasadas concurrentes — la segunda se salta y hay UNA sola pasada en vuelo; `PG-03` una pasada que LANZA deja el guard liberado — la siguiente pasada corre |
 
 Las demás ocurrencias candidatas de los tres repos (agent-runtime incluido en el monorepo) usan asignación + limpieza como continuación fuera del cuerpo o guards booleanos sin promesa: sin el patrón peligroso. No se abrió ninguna PR adicional.
 
@@ -80,9 +83,9 @@ Resultado real: `✔ H9-07: mismo ciclo → 1 SENT y 1 PACING_DELAY; jamás meno
 
 La garantía que las tres comparten (el intervalo por organización) la sigue imponiendo el ENGINE: H9-07 lo demuestra con dos campañas de la misma org en el mismo ciclo.
 
-## 7. T4 — guarda DESPLIEGUE / CRM_PORT_MODE de la enmienda E-10 (PR #8 ULTRA)
+## 7. T4 — guarda DESPLIEGUE / CRM_PORT_MODE de la enmienda E-10 (PR #8 ULTRA + PR #4 2A)
 
-`src/crmport/guarda.ts` (60 líneas) + `src/server.ts` (+19) + `src/worker-main.ts` (+12) + `tests/guarda-despliegue-e10.test.ts` (217 líneas, commit `5ccde78`). Antes de construir NINGÚN adaptador, el servidor y el worker de 2B validan la combinación (DESPLEGUE × CRM_PORT_MODE × URL del dueño). Una combinación inválida NO arranca — jamás un modo silencioso (misma regla de la casa que la fábrica del CrmPort, D-041):
+`src/crmport/guarda.ts` (60 líneas) + `src/server.ts` (+19) + `src/worker-main.ts` (+12) + `tests/guarda-despliegue-e10.test.ts` (217 líneas, commit `5ccde78`). Antes de construir NINGÚN adaptador, el servidor y el worker de 2B validan la combinación (DESPLEGUE × CRM_PORT_MODE × URL del dueño). Una combinación inválida NO arranca — jamás un modo silencioso (misma regla de la casa que la fábrica del CrmPort, D-041). **La misma guarda existe en 2A** (PR #4 de `WHATSPOWER`: `src/crmport/guarda.ts` +19 en `src/server.ts`, con las mismas matrices de arranque y `/health`):
 
 | Fila | DESPLIEGUE | CRM_PORT_MODE | WHATSPOWER_CRM_URL | Resultado (prueba con proceso hijo) |
 |---|---|---|---|---|
@@ -109,14 +112,15 @@ Pila integrada localmente: `fix/worker-ticks-esperas` + merge de las cuatro rama
 | los 4 archivos nuevos T1-T4 en aislado | **14/14** — TB-01 · TR-01 · TR-02 · H9-07 · R1-R8 + W1 + X1 |
 | `npm run build:all` | **exit=0** (`build/` generado, dashboard en `/`) |
 
-CI GitHub Actions por PR (consultado por API el 2026-12-05): ULTRA — `ci=success` en los heads `14fbd18` (#4, dos workflows), `82d2c19` (#5), `7c629d4` (#6), `b3de024` (#7), `5ccde78` (#8); CRM — `verify=success` en `1661ed8` (#8) y `eb130e8` (#9).
+CI GitHub Actions por PR (consultado por API el 2026-12-05): ULTRA — `ci=success` en los heads `14fbd18` (#4, dos workflows), `82d2c19` (#5), `7c629d4` (#6), `b3de024` (#7), `5ccde78` (#8); CRM — `verify=success` en `1661ed8` (#8) y `eb130e8` (#9); 2A — `ci=success` en `47f973b` (#3) y `5fd0034` (#4). En total **9 PRs abiertas** con CI en verde.
 
 ## 9. Estructura de fusión y puerta (pendiente de la confirmación del propietario)
 
 1. **ULTRA:** primero la **PR #4** (revisada y correcta, congelada); después #5/#6/#7/#8 — independientes entre sí (todas salen de `14fbd18`, verificado por git) y sin dependencias de archivos entre ellas.
 2. **CRM:** primero la **PR #8** (revisada y correcta, congelada); la **PR #9** es independiente.
-3. **Puerta:** la fusión (de estas y del resto) queda a la espera de la confirmación expresa del propietario. Sin force push; `main` solo avanza por PR fusionada; sin tokens ni datos personales en el repo.
-4. **Alcance respetado:** no se tocó el acceso de prueba `PRUEBA_MODE`; ninguna tarea fuera de la lista T1-T4.
+3. **2A (`WHATSPOWER`):** la **PR #3** (T2) y la **PR #4** (T4) salen de `main` y son independientes entre sí y del resto de la pila.
+4. **Puerta:** la fusión (de estas y del resto) queda a la espera de la confirmación expresa del propietario. Sin force push; `main` solo avanza por PR fusionada; sin tokens ni datos personales en el repo.
+5. **Alcance respetado:** no se tocó el acceso de prueba `PRUEBA_MODE`; ninguna tarea fuera de la lista T1-T4.
 
 ## 10. Decisiones y pendientes
 

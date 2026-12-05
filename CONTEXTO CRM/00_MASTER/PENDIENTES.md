@@ -72,5 +72,6 @@ Pruebas: `tests/unit/resolucion-org.test.ts` (estrategia) + `tests/unit/instance
 
 1. **ULTRA:** fusionar primero la **PR #4** (`fix/worker-ticks-esperas`, revisada y correcta — congelada); después **#5/#6/#7/#8** (T1-T4), que salen independientes sobre `14fbd18` y no dependen entre sí.
 2. **CRM:** fusionar primero la **PR #8** (`fix/smoke-robusto`, revisada y correcta — congelada); la **PR #9** (T2: audio-player + justificación del backplane) es independiente.
-3. **Tras la fusión:** re-ejecutar `pnpm ecosistema:smoke` en el PC y, si se desea, revisar los tres pendientes menores de §9 (el timeout del CrmPort en dev sigue aplazado por decisión del propietario).
-4. **No se tocó** el acceso de prueba `PRUEBA_MODE` (fuera de la lista por orden expresa).
+3. **2A (`WHATSPOWER`):** la **PR #3** (T2: justificación del planificador, `tests/planificador-guards.test.ts`) y la **PR #4** (T4: guarda E-10 con `/health`) salen de `main` y son independientes entre sí y del resto.
+4. **Tras la fusión:** re-ejecutar `pnpm ecosistema:smoke` en el PC y, si se desea, revisar los tres pendientes menores de §9 (el timeout del CrmPort en dev sigue aplazado por decisión del propietario).
+5. **No se tocó** el acceso de prueba `PRUEBA_MODE` (fuera de la lista por orden expresa).
