@@ -657,6 +657,19 @@ async function verificarCampana2B({ orgId, adminKey2B, puerto2B }) {
     return false
   }
   const conMismatch = items.some((i) => String(i.error_reason ?? '').includes('TENANT_MISMATCH'))
+  // FUERA DEL HORARIO DE ENVÍO 2B pausa la campaña (regla del producto: no se
+  // manda WhatsApp de madrugada) y el chequeo JIT nunca llega a ejecutarse. Eso
+  // NO es un fallo del cableado, y el arranque no puede depender de la hora del
+  // día: se avisa y se sigue. Antes se reportaba «NO quedó resuelta: PENDING»,
+  // que parecía un bug del JIT y mandaba a depurar donde no había nada.
+  if (String(estado.status ?? '') === 'PAUSED_OFF_HOURS') {
+    const horaInicio = process.env.BUSINESS_HOURS_START ?? '8'
+    const horaFin = process.env.BUSINESS_HOURS_END ?? '18'
+    const zona = process.env.BUSINESS_HOURS_TZ ?? 'America/Bogota'
+    console.warn(`[AVISO] Comprobación de campaña NO CONCLUYENTE: 2B pausó la campaña por horario de envío (PAUSED_OFF_HOURS).`)
+    console.warn(`[AVISO] La ventana anti-ban de 2B es ${horaInicio}:00-${horaFin}:00 (${zona}); fuera de ella el ítem queda PENDING y el JIT no se ejecuta. Repite el arranque dentro de la ventana, o ajusta BUSINESS_HOURS_START/END/TZ si tu operación lo necesita.`)
+    return true
+  }
   const enviados = Number(estado.sentCount ?? 0)
   const saltados = Number(estado.skippedCount ?? 0)
   // El ítem debe haber sido resuelto por el CRM (SKIPPED_NO_CONSENT o
