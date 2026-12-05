@@ -35,6 +35,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { calentarRutasBot, nodoOptionsCrmDev } from './calentar-rutas-bot.mjs'
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PADRE = path.dirname(RAIZ)
@@ -656,6 +657,19 @@ async function verificarCampana2B({ orgId, adminKey2B, puerto2B }) {
     return false
   }
   const conMismatch = items.some((i) => String(i.error_reason ?? '').includes('TENANT_MISMATCH'))
+  // FUERA DEL HORARIO DE ENVÍO 2B pausa la campaña (regla del producto: no se
+  // manda WhatsApp de madrugada) y el chequeo JIT nunca llega a ejecutarse. Eso
+  // NO es un fallo del cableado, y el arranque no puede depender de la hora del
+  // día: se avisa y se sigue. Antes se reportaba «NO quedó resuelta: PENDING»,
+  // que parecía un bug del JIT y mandaba a depurar donde no había nada.
+  if (String(estado.status ?? '') === 'PAUSED_OFF_HOURS') {
+    const horaInicio = process.env.BUSINESS_HOURS_START ?? '8'
+    const horaFin = process.env.BUSINESS_HOURS_END ?? '18'
+    const zona = process.env.BUSINESS_HOURS_TZ ?? 'America/Bogota'
+    console.warn(`[AVISO] Comprobación de campaña NO CONCLUYENTE: 2B pausó la campaña por horario de envío (PAUSED_OFF_HOURS).`)
+    console.warn(`[AVISO] La ventana anti-ban de 2B es ${horaInicio}:00-${horaFin}:00 (${zona}); fuera de ella el ítem queda PENDING y el JIT no se ejecuta. Repite el arranque dentro de la ventana, o ajusta BUSINESS_HOURS_START/END/TZ si tu operación lo necesita.`)
+    return true
+  }
   const enviados = Number(estado.sentCount ?? 0)
   const saltados = Number(estado.skippedCount ?? 0)
   // El ítem debe haber sido resuelto por el CRM (SKIPPED_NO_CONSENT o
@@ -763,6 +777,18 @@ async function main() {
     }
     const modoCrm = ES_DEV ? 'dev (lento: solo para editar código)' : 'start (producción compilada)'
     console.log(`[ecosistema] Iniciando CRM (${modoCrm}) en http://127.0.0.1:${PUERTO_CRM}...`)
+    // Memoria del CRM en dev (TAREA 2026-12-05 A): next dev se auto-reinicia
+    // por memoria («Server is approaching the used memory threshold,
+    // restarting...» → «Ready in 47.1s»); con 4096 MB medidos deja de
+    // reiniciarse y queda listo en 15-20 s. El hijo hereda el NODE_OPTIONS
+    // SOLO si el entorno no lo define ya (no se pisa la configuración del
+    // usuario). En --prod no se toca nada.
+    const nodeOptionsCrm = ES_DEV ? nodoOptionsCrmDev(process.env.NODE_OPTIONS ?? envCrm.NODE_OPTIONS) : null
+    if (ES_DEV) {
+      console.log(nodeOptionsCrm
+        ? `[ecosistema] NODE_OPTIONS del CRM (dev): ${nodeOptionsCrm} (default; el entorno no lo definía)`
+        : '[ecosistema] NODE_OPTIONS del CRM (dev): se respeta el definido por el entorno')
+    }
     const nextArgs = ES_DEV
       ? [nextBin, 'dev', '-H', '127.0.0.1', '-p', String(PUERTO_CRM)]
       : [nextBin, 'start', '-H', '127.0.0.1', '-p', String(PUERTO_CRM)]
@@ -777,6 +803,7 @@ async function main() {
         HOSTNAME: '127.0.0.1',
         NODE_ENV: ES_DEV ? 'development' : 'production',
         NEXT_TELEMETRY_DISABLED: '1',
+        ...(nodeOptionsCrm ? { NODE_OPTIONS: nodeOptionsCrm } : {}),
         APP_BASE_URL: envCrm.APP_BASE_URL ?? `http://127.0.0.1:${PUERTO_CRM}`,
         ALLOW_REAL_DISPATCH: envCrm.ALLOW_REAL_DISPATCH ?? 'false',
         // El único cerebro (D-003): el CRM despacha al agent-runtime :3005.
@@ -801,14 +828,37 @@ async function main() {
 
   // ---- La organización REAL se descubre ANTES de lanzar 2A/2B -------------
   // Necesita el CRM arriba: su salud es la primera espera.
+  let crmSaludable = crmYaArriba
   if (!crmYaArriba) {
     try {
       await esperarSalud('CRM', `http://127.0.0.1:${PUERTO_CRM}/api/health`, 300_000)
+      crmSaludable = true
       console.log(`[OK] CRM saludable en http://127.0.0.1:${PUERTO_CRM}`)
     } catch (err) {
+      crmSaludable = false
       console.warn(`[AVISO] ${err instanceof Error ? err.message : String(err)}`)
       console.warn('[AVISO] El CRM sigue arrancando en segundo plano; revisa .logs-ecosistema/crm.log')
     }
+  }
+
+  // ---- Calentamiento de las rutas bot (TAREA 2026-12-05 A) -----------------
+  // En dev el CRM compila cada ruta en la PRIMERA llamada (medido: 43,8 s en
+  // /api/bot/handoff); si 2A y 2B arrancan contra un CRM frío, la comprobación
+  // de campaña muere con CRM_INALCANZABLE antes de que la ruta del
+  // consentimiento exista. Se calienta AQUÍ: CRM saludable, aún sin 2A/2B.
+  // El código de respuesta se ignora a propósito: solo se busca que la ruta
+  // quede compilada (la autenticación corre dentro del handler). En
+  // producción no se calienta: las rutas ya vienen compiladas por el build.
+  if (ES_DEV && crmSaludable) {
+    const calentamiento = await calentarRutasBot({
+      baseUrl: `http://127.0.0.1:${PUERTO_CRM}`,
+      botApiKey: envCrm.BOT_API_KEY ?? process.env.BOT_API_KEY ?? '',
+    })
+    const sinRespuesta = calentamiento.resultados.filter((r) => r.respuesta !== 'compilada')
+    if (sinRespuesta.length > 0) {
+      console.warn(`[AVISO] ${sinRespuesta.length} de ${calentamiento.total} rutas no respondieron durante el calentamiento (${sinRespuesta.map((r) => r.ruta.split('?')[0]).join(', ')}); el arranque continúa.`)
+    }
+    console.log(`[OK] Rutas del turno calientes en ${calentamiento.duracionMs} ms (${calentamiento.calientes}/${calentamiento.total} rutas)`)
   }
 
   const orgId = await descubrirOrgId(envCrm)
