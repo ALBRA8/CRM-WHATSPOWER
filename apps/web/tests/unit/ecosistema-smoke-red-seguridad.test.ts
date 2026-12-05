@@ -161,7 +161,8 @@ function crearSqlFalso() {
       const ids = (params[0] as string[]) ?? [];
       const antes = etapas.length;
       for (let i = etapas.length - 1; i >= 0; i--) {
-        if (ids.includes(String(etapas[i].id))) etapas.splice(i, 1);
+        const fila = etapas[i];
+        if (fila && ids.includes(String(fila.id))) etapas.splice(i, 1);
       }
       return Promise.resolve(filas([], antes - etapas.length));
     }
