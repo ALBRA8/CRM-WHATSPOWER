@@ -21,14 +21,21 @@ describe("CHANNELS: qué bandejas enciende la instancia (ADR-001)", () => {
   });
 
   it("un canal que no existe se ignora, no tumba el arranque", () => {
-    const on = parseChannels("telegram,instagram,,");
+    const on = parseChannels("fax,instagram,,");
     expect([...on].sort()).toEqual(["instagram", "whatsapp"]);
+  });
+
+  it("081 — el canal de Telegram se enciende como cualquier otro del catálogo", () => {
+    const on = parseChannels("whatsapp,telegram");
+    expect(on.has("telegram")).toBe(true);
+    // Y con espacios y mayúsculas de por medio, igual que los demás.
+    expect(parseChannels("  Telegram ").has("telegram")).toBe(true);
   });
 
   it("isChannel es la única lista: no hay uniones sueltas por ahí", () => {
     expect(isChannel("whatsapp")).toBe(true);
     expect(isChannel("instagram")).toBe(true);
-    expect(isChannel("telegram")).toBe(false);
+    expect(isChannel("telegram")).toBe(true);
     expect(isChannel("")).toBe(false);
   });
 });
@@ -41,7 +48,7 @@ describe("capacidades por canal", () => {
   });
 
   it("un canal desconocido cae en WhatsApp en vez de reventar", () => {
-    const caps = capabilitiesFor("telegram" as never);
+    const caps = capabilitiesFor("fax" as never);
     expect(caps.label).toBe(CHANNEL_LABEL.whatsapp);
   });
 
@@ -73,6 +80,6 @@ describe("distintivo de bandeja", () => {
   });
 
   it("un canal desconocido no pinta nada en vez de tumbar la lista", () => {
-    expect(channelMark("telegram" as never)).toBeNull();
+    expect(channelMark("fax" as never)).toBeNull();
   });
 });

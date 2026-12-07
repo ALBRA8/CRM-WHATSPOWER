@@ -191,7 +191,9 @@ const GRAFO_CONGELADO: Record<string, number> = {
   // 080 — el puente QR vive en channels y su ingesta reutiliza la tubería de
   // conversations (ingest/status/quotes/identity/reacciones/ediciones): es
   // la dirección YA documentada (channels->conversations) con un importador más.
-  "channels->conversations": 10,
+  // 081 — Telegram añade el suyo (channels/telegram/ingest.ts reutiliza
+  // identity/partes/remote-media): misma dirección permitida, un importador más.
+  "channels->conversations": 11,
   // 080 — la ingesta QR normaliza el anuncio de origen con attribution (016),
   // como ya lo hace la ingesta oficial de WhatsApp. Nueva arista consciente.
   "channels->attribution": 1,
@@ -377,6 +379,10 @@ describe("fronteras: contratos versionados respetados", () => {
     // GET/POST /api/v1/consentimiento, POST/DELETE /api/v1/supresion,
     // GET/POST/DELETE /api/v1/lock. Es la superficie que 2A/2B consumen
     // desde la Fase B2 vía CrmPort (aprobación separada).
-    expect(contar(join(WEB_ROOT, "src", "app", "api"))).toBe(157);
+    // 157 → 161 (081 — canal de Telegram, tras bandera):
+    // POST /api/webhooks/telegram/[token], GET/PUT/DELETE /api/settings/telegram
+    // y el mock de la Bot API para el e2e (api/dev/telegram-mock/bot/[token]/[method]
+    // + api/dev/telegram-mock/outbox, 404 mudo sin WA_MOCK_ENABLED).
+    expect(contar(join(WEB_ROOT, "src", "app", "api"))).toBe(161);
   });
 });

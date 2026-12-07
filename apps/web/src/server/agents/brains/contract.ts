@@ -17,7 +17,12 @@ import { sourceUrlOf } from "@/server/conversations/inbox/remote-media";
  * ediciones. La única diferencia está en `mediaId`, y se explica abajo.
  */
 
-export type CanalDelEvento = "whatsapp" | "instagram" | "messenger" | "tiktok";
+/**
+ * El canal de la conversación despachada, tal como vive en la bandeja.
+ * 081: gana `telegram` (canal nuevo, aditivo — un cerebro que no lo conozca
+ * lo trata como texto, igual que cuando TikTok llegó).
+ */
+export type CanalDelEvento = "whatsapp" | "instagram" | "messenger" | "tiktok" | "telegram";
 
 export type MensajeDelEvento = {
   id: string;

@@ -15,8 +15,9 @@ import { zernioFetch } from "@/server/channels/zernio";
  * no tiene que copiar ningún id.
  */
 
-/** Los canales que llegan por Zernio. */
-export type ZernioChannel = Exclude<Channel, "whatsapp">;
+/** Los canales que llegan por la API unificada de Zernio. 081: Telegram NO
+ * es de Zernio — habla directo con la Bot API — y no entra en este tipo. */
+export type ZernioChannel = Exclude<Channel, "whatsapp" | "telegram">;
 
 /** Cómo llama Zernio a la plataforma de cada canal. */
 export const ZERNIO_PLATFORMS: Record<ZernioChannel, readonly string[]> = {
