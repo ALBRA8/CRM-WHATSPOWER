@@ -206,7 +206,7 @@ let cerebro;
 /** Los despachos que recibió el cerebro falso para esa conversación. */
 const despachosDe = (convId) =>
   cerebro.estado.recibidos.filter(
-    (r) => r.evento?.conversation?.id === convId && Array.isArray(r.evento?.messages)
+    (r) => r.evento?.conversation?.id === convId && Array.isArray(r.evento?.messageIds)
   );
 
 /** Espera a que todos los adjuntos de la conversación dejen de estar pendientes. */
@@ -250,18 +250,18 @@ async function grupoCompleto(etiqueta, convId, tiposEsperados) {
   ok(`${etiqueta}: el grupo despierta al cerebro UNA vez`, todos.length === 1, `despachos=${todos.length}`);
   const ev = d?.[0]?.evento;
   ok(
-    `${etiqueta}: y el despacho trae el grupo entero`,
-    ev?.messages?.length === tiposEsperados.length,
-    JSON.stringify(ev?.messages?.map((m) => m.type))
+    `${etiqueta}: y el despacho trae el grupo entero (§4: messageIds)`,
+    ev?.messageIds?.length === tiposEsperados.length,
+    JSON.stringify(ev?.messageIds)
   );
-  const conMedia = ev?.messages?.filter((m) => m.type !== "text") ?? [];
+  const mediaIds = ev?.turn?.media ?? [];
   ok(
     `${etiqueta}: cada adjunto viaja con su mediaId interno (ma_…)`,
-    conMedia.length === conAdjunto && conMedia.every((m) => /^ma_/.test(m.mediaId ?? "")),
-    JSON.stringify(conMedia.map((m) => m.mediaId))
+    mediaIds.length === conAdjunto && mediaIds.every((id) => /^ma_/.test(id ?? "")),
+    JSON.stringify(mediaIds)
   );
-  if (conMedia[0]) {
-    const r = await fetch(`${BASE}/api/bot/media/${conMedia[0].mediaId}`, {
+  if (mediaIds[0]) {
+    const r = await fetch(`${BASE}/api/bot/media/${mediaIds[0]}`, {
       headers: { "x-api-key": BOT_KEY },
     });
     ok(

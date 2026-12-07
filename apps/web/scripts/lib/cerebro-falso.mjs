@@ -7,11 +7,17 @@
  * necesitan una respuesta levantan este servidor HTTP EN SU PROCESO, en el
  * host y puerto de `BRAIN_DISPATCH_URL`, y hace lo que hace AGENTE-GENERAL:
  *
- *   - `GET /health` → 200 `{status:"ok", mode, version, llm:"crm"}` (o 503, o
- *     nunca contesta: `estado.salud`).
- *   - `POST <ruta del despacho>` → verifica la firma `X-WhatsPower-Signature`
- *     sobre el cuerpo CRUDO con `BOT_API_KEY`, acusa 200 (o 500, 422, tarde o
- *     nunca: `estado.modo`) y DESPUÉS contesta por `/api/bot/*`:
+ *   - `GET /health` y `GET /api/v1/health` → 200 `{status:"ok", mode, version,
+ *     llm:"crm"}` (o 503, o nunca contesta: `estado.salud`). La segunda es la
+ *     que pregunta el CRM (`urlSaludCerebro`, §3 del contrato).
+ *   - `POST <ruta del despacho>` → verifica el CONTRATO ESTÁNDAR
+ *     (CONTRATOS_INTEGRACION §2): `Authorization: Bearer AGENT_API_KEY`,
+ *     `X-Signature: HMAC-SHA256(cuerpo + X-Timestamp, ALBRA_CRM_HMAC_SECRET)`
+ *     con ventana de ±300 s y el eco exacto de `X-Org-Id` — como el puente de
+ *     AGENTE-GENERAL. Sin contrato válido responde 401; un POST firmado cuyo
+ *     cuerpo no sea del contrato (`conversation.turn.received`) ni un aviso,
+ *     422. Con contrato válido acusa 200 (o 500, 422, tarde o nunca:
+ *     `estado.modo`) y DESPUÉS contesta por `/api/bot/*`:
  *       · texto con «humano» o «asesor» → avisa al cliente por
  *         `/api/bot/messages` y traspasa con `POST /api/bot/handoff`
  *         (motivo `cliente`), como AGENTE-GENERAL;
@@ -29,16 +35,19 @@
  *
  * 075 — Tres perillas más, por despacho, para la red de seguridad y el turno
  * superado (todas apagadas por defecto: los demás guiones no cambian):
- *   · `estado.conDispatchId` (o una función del evento): si el despacho
- *     anuncia `dispatch_superado`, responde con `dispatchId` y
- *     `dropIfSuperseded: true`, como AGENTE-GENERAL en Cloud. Ante el 409 calla.
+ *   · `estado.conDispatchId` (o una función del evento): responde con
+ *     `dispatchId` (el `event_id` del contrato) y `dropIfSuperseded: true`,
+ *     como AGENTE-GENERAL en Cloud. Ante el 409 calla.
  *   · `estado.callar(evento)`: si devuelve true, acusa recibo y no contesta
  *     nada (el turno que se cuelga).
  *   · `estado.demora(evento)`: cuánto «piensa» ese despacho (ms); sin ella,
  *     `demoraMs`. Sirve para responder tarde.
  *
- * Todo lo recibido queda en `estado.recibidos` (con `firmaOk`, cabeceras y la
- * hora) y lo que contestó el CRM a cada respuesta, en `estado.respuestas`.
+ * Todo lo recibido queda en `estado.recibidos` (con `firmaOk` según el esquema
+ * del evento, cabeceras y la hora) y lo que contestó el CRM a cada respuesta,
+ * en `estado.respuestas`. El cuerpo que llega es el ENVOLTORIO del contrato
+ * (§4): `event`, `event_id`, `conversation`, `contact`, `organization`,
+ * `messageIds`, `turn` y `capabilities` — no el evento interno del CRM.
  *
  * ---------------------------------------------------------------------------
  * Configuración local estándar de los guiones (036)
@@ -59,9 +68,11 @@
  *   AGENT_COALESCE_LARGO_MS=1500   (078: igual a la normal, así un «hola»
  *                                   espera lo mismo que lo demás)
  *   MEDIA_DIR=./.dev-media
- *   BOT_API_KEY=<16+ caracteres>
+ *   BOT_API_KEY=<16+ caracteres>              (la dirección contraria: /api/bot/*)
  *   BRAIN_DISPATCH_URL=http://127.0.0.1:3261/whatspower/dispatch
- *   (sin BRAIN_HEALTH_URL: el CRM pregunta al /health del mismo origen)
+ *   AGENT_API_KEY=<16+ caracteres>            (Bearer del despacho, §2)
+ *   ALBRA_CRM_HMAC_SECRET=<16+ caracteres>    (X-Signature del despacho, §2)
+ *   (sin BRAIN_HEALTH_URL: el CRM pregunta al /api/v1/health del mismo origen)
  *   + BETTER_AUTH_SECRET, ENCRYPTION_KEY, META_WEBHOOK_VERIFY_TOKEN
  *
  *   node --env-file=.env.e2e-036 scripts/e2e-<guion>.mjs
@@ -70,8 +81,20 @@
  * encendido y el cerebro falso ya cerrado, el siguiente guion vería cada
  * mensaje caer a un humano por error del cerebro.
  */
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
+import {
+  EVENTO_TURNO,
+  CABECERA_CONTRATO_FIRMA,
+  CABECERA_CONTRATO_TIMESTAMP,
+  CABECERA_CONTRATO_ORG,
+  CABECERA_FIRMA,
+  CABECERA_EVENTO,
+  CABECERA_ORG,
+  TIPO_OLVIDO,
+  verificarTurno,
+  firmaAvisoValida,
+  leerSecretosDespacho,
+} from "./contrato-despacho.mjs";
 
 /** Lo que dice el `/health` de esta AGENTE-GENERAL de mentira. */
 export const SALUD_FALSA = {
@@ -121,17 +144,22 @@ export function urlDelDespacho(env = process.env) {
     process.exit(1);
   }
   if ((env.BOT_API_KEY ?? "").length < 16) {
-    console.error("BOT_API_KEY ausente o corta (<16): sin ella no hay despacho.");
+    console.error("BOT_API_KEY ausente o corta (<16): sin ella el cerebro no contesta por /api/bot/*.");
+    process.exit(1);
+  }
+  // CONTRATOS_INTEGRACION §2 — los DOS secretos del despacho, la misma regla
+  // fail-closed de leerConfigDespacho (config.ts): sin ellos el CRM no
+  // despacha a ningún lado y el arnés no tiene nada que verificar.
+  const secretos = leerSecretosDespacho(env);
+  if (!secretos.ok) {
+    console.error(
+      "Faltan los secretos del contrato del despacho en el entorno (de la app y del guion):\n" +
+        secretos.faltan.map((f) => `  - ${f} (mínimo 16 caracteres)`).join("\n") +
+        "\nSon los dos que fija CONTRATOS_INTEGRACION §2: el Bearer y el secreto HMAC del despacho."
+    );
     process.exit(1);
   }
   return url;
-}
-
-function firmaValida(secreto, crudo, cabecera) {
-  if (typeof cabecera !== "string" || !cabecera.startsWith("sha256=")) return false;
-  const esperada = Buffer.from(`sha256=${createHmac("sha256", secreto).update(crudo).digest("hex")}`);
-  const recibida = Buffer.from(cabecera);
-  return esperada.length === recibida.length && timingSafeEqual(esperada, recibida);
 }
 
 /**
@@ -139,7 +167,12 @@ function firmaValida(secreto, crudo, cabecera) {
  *
  * @param {object} o
  * @param {string} o.base        origen del CRM (`APP_BASE_URL`)
- * @param {string} o.botKey      `BOT_API_KEY`
+ * @param {string} o.botKey      `BOT_API_KEY` — SOLO la dirección contraria
+ *                               (lo que este cerebro manda por `/api/bot/*`)
+ * @param {string} [o.agentKey]  `AGENT_API_KEY` — el Bearer del contrato que
+ *                               este cerebro EXIGE (por omisión, el entorno)
+ * @param {string} [o.hmacSecret] `ALBRA_CRM_HMAC_SECRET` — el secreto HMAC con
+ *                               el que este cerebro VERIFICA (por omisión, el entorno)
  * @param {URL}   [o.url]        `BRAIN_DISPATCH_URL` (por defecto, la del entorno)
  * @param {"todas"|"prueba"|"ninguna"} [o.responder]
  *   a qué despachos contesta: a todos, solo a los del Laboratorio
@@ -151,6 +184,8 @@ function firmaValida(secreto, crudo, cabecera) {
 export async function levantarCerebroFalso({
   base,
   botKey,
+  agentKey = process.env.AGENT_API_KEY,
+  hmacSecret = process.env.ALBRA_CRM_HMAC_SECRET,
   url = urlDelDespacho(),
   responder = "todas",
   pensarPorElCrm = true,
@@ -250,19 +285,22 @@ export async function levantarCerebroFalso({
     await alCrm("/api/bot/stage", { conversationId: convId, stage: etapa }, convId, "etapa");
   }
 
-  /** 075 — Lo que AGENTE-GENERAL agrega a su respuesta si el CRM anuncia el turno superado. */
+  /** 075 — Lo que AGENTE-GENERAL agrega a su respuesta si el CRM anuncia el turno superado.
+   *  El id que viaja es el `event_id` del contrato (§4) — la clave de idempotencia
+   *  que el 409 `dispatch_superado` caza. */
   function sobreDelTurno(evento) {
     const quiere =
       typeof estado.conDispatchId === "function" ? estado.conDispatchId(evento) : estado.conDispatchId;
-    if (!quiere || !evento.capabilities?.includes("dispatch_superado")) return {};
-    return { dispatchId: evento.dispatchId, dropIfSuperseded: true };
+    if (!quiere) return {};
+    return { dispatchId: evento.event_id, dropIfSuperseded: true };
   }
 
   async function contestar(evento) {
     const convId = evento.conversation.id;
     if (typeof estado.callar === "function" && estado.callar(evento)) return;
-    const ultimo = evento.messages.at(-1) ?? {};
-    const texto = ultimo.text ?? ultimo.caption ?? "";
+    // §4 — el turno llega envuelto: el texto de la ráfaga va unido por saltos
+    // de línea en `turn.text` y los adjuntos como ids en `turn.media`.
+    const texto = evento.turn?.text ?? "";
     // Como AGENTE-GENERAL con el candado de cierre: ante el relleno final, calla.
     if (evento.conversation.test === true && texto === "sale") return;
     if (/humano|asesor/i.test(texto)) {
@@ -282,15 +320,15 @@ export async function levantarCerebroFalso({
 
   const debeContestar = (evento) =>
     evento &&
-    !evento.type &&
+    evento.event === EVENTO_TURNO &&
+    typeof evento.turn?.text === "string" &&
     evento.conversation?.id &&
-    Array.isArray(evento.messages) &&
     (estado.responder === "todas" ||
       (estado.responder === "prueba" && evento.conversation.test === true));
 
   const server = createServer((req, res) => {
     const ruta = (req.url ?? "").split("?")[0];
-    if (req.method === "GET" && ruta === "/health") {
+    if (req.method === "GET" && (ruta === "/health" || ruta === "/api/v1/health")) {
       estado.saludPedidos++;
       if (estado.salud === "colgada") return; // nunca contesta
       const sana = estado.salud === "ok";
@@ -305,28 +343,57 @@ export async function levantarCerebroFalso({
     req.on("data", (c) => trozos.push(c));
     req.on("end", () => {
       // El cuerpo CRUDO, antes de parsear: es sobre esto que se firma.
-      const crudo = Buffer.concat(trozos);
+      const crudo = Buffer.concat(trozos).toString("utf8");
       let evento = null;
       try {
-        evento = JSON.parse(crudo.toString("utf8"));
+        evento = JSON.parse(crudo);
       } catch {}
       const modo = estado.modo;
+      // El esquema depende del evento: los turnos viajan con el CONTRATO
+      // ESTÁNDAR (§2); los avisos `conversation.deleted` con el esquema
+      // anterior (HMAC del cuerpo crudo con prefijo `sha256=`).
+      const esAviso = evento?.type === TIPO_OLVIDO;
+      const esTurno = evento?.event === EVENTO_TURNO;
+      const verificacion = esTurno
+        ? verificarTurno({
+            crudo,
+            secreto: hmacSecret,
+            firma: req.headers[CABECERA_CONTRATO_FIRMA],
+            timestamp: req.headers[CABECERA_CONTRATO_TIMESTAMP],
+            authorization: req.headers.authorization,
+            bearerEsperado: agentKey,
+            orgRecibida: req.headers[CABECERA_CONTRATO_ORG],
+            orgEsperada: evento?.organization?.id,
+          })
+        : null;
+      const firmaOk = esTurno
+        ? (verificacion?.ok ?? false)
+        : esAviso
+          ? firmaAvisoValida(hmacSecret, crudo, req.headers[CABECERA_FIRMA])
+          : false;
       estado.recibidos.push({
         at: Date.now(),
         modo,
-        crudo: crudo.toString("utf8"),
+        crudo,
         evento,
-        firmaOk: firmaValida(botKey, crudo, req.headers["x-whatspower-signature"]),
+        firmaOk,
         cabeceras: {
-          dispatch: req.headers["x-whatspower-dispatch-id"] ?? null,
-          org: req.headers["x-whatspower-organization"] ?? null,
-          evento: req.headers["x-whatspower-event"] ?? null,
+          // §2 — el turno: Bearer (booleano: la llave NO se registra),
+          // X-Signature, X-Timestamp y el eco de la organización (el id).
+          bearerOk: esTurno ? req.headers.authorization === `Bearer ${agentKey}` : null,
+          firma: req.headers[CABECERA_CONTRATO_FIRMA] ?? null,
+          timestamp: req.headers[CABECERA_CONTRATO_TIMESTAMP] ?? null,
+          // La organización del turno (X-Org-Id) o la del aviso
+          // (X-WhatsPower-Organization).
+          org: (esTurno ? req.headers[CABECERA_CONTRATO_ORG] : req.headers[CABECERA_ORG]) ?? null,
+          // Solo avisos: X-WhatsPower-Event (los turnos no lo llevan).
+          evento: req.headers[CABECERA_EVENTO] ?? null,
           tipo: req.headers["content-type"] ?? null,
         },
       });
-      const acusar = (status) => {
+      const acusar = (status, cuerpo) => {
         res.writeHead(status, { "content-type": "application/json" });
-        res.end(JSON.stringify(status < 300 ? { status: "ok" } : { error: "simulado" }));
+        res.end(JSON.stringify(status < 300 ? { status: "ok" } : (cuerpo ?? { error: "simulado" })));
         if (status >= 300 || !debeContestar(evento)) return;
         const demora = typeof estado.demora === "function" ? estado.demora(evento) : estado.demoraMs;
         const p = new Promise((r) => setTimeout(r, demora ?? estado.demoraMs))
@@ -335,6 +402,14 @@ export async function levantarCerebroFalso({
         enVuelo.add(p);
       };
       if (modo === "colgado") return; // ni acusa: el CRM corta por tiempo
+      // El contrato antes que la simulación: sin contrato válido no hay "modo"
+      // — 401 como el puente ante un turno sin contrato, 422 ante un cuerpo
+      // que no es ni turno ni aviso.
+      if (esTurno && !verificacion?.ok) {
+        return acusar(401, { error: "firma_invalida", motivo: verificacion?.motivo ?? "sin contrato" });
+      }
+      if (esAviso && !firmaOk) return acusar(401, { error: "firma_invalida" });
+      if (!esTurno && !esAviso) return acusar(422, { error: "cuerpo_fuera_de_contrato" });
       if (modo === "500") return acusar(500);
       if (modo === "422") return acusar(422);
       if (modo === "lento") return setTimeout(() => acusar(200), estado.lentoMs);

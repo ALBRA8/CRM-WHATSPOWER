@@ -1378,11 +1378,11 @@ async function respuestasDeBotonChecks() {
       contesto,
       JSON.stringify((await mensajesDe(conv.id)).map((m) => [m.direction, m.text]))
     );
-    const despacho = cerebro.de(conv.id)[0]?.evento?.messages?.[0];
+    const despacho = cerebro.de(conv.id)[0]?.evento;
     ok(
       "el despacho trae el rótulo del botón como texto",
-      despacho?.type === "text" && despacho?.text === "Sí, me interesa",
-      JSON.stringify(despacho)
+      despacho?.turn?.text === "Sí, me interesa",
+      JSON.stringify(despacho?.turn)
     );
 
     // 2) Botón de un mensaje interactivo.
