@@ -52,8 +52,8 @@ tres insignias y confirma que el canal nuevo queda apagado por defecto: sin
 | 1. CRM `install` / `-r lint` completo / `-r build` | **NO EJECUTADO** | el build son ~17 min aquí y lo cubre CI; lint sí se corrió sobre los archivos tocados |
 | 2. 2A `tsc` + `check:pii` | **OK** | tsc exit 0 (16,4 s) · check:pii `árbol limpio` |
 | 2. 2B `tsc` + `check:pii` + scans | **OK** | tsc 0 · check:pii OK · `scan-secrets` **0 no autorizados** · `scan-secrets-history` exit 0 · `audit-baseline` **«AUDITORÍA DE SEGURIDAD 100% SATISFACTORIA (APROBADO)»** |
-| 3. Caídas (CRM apagado / runtime apagado) | **NO EJECUTADO** | no se tumbó el ecosistema del propietario en esta pasada |
-| 4. Batería multi-tenant, rol runtime, restauración | **NO EJECUTADO** | la base `whatspower_mt_test` se creó pero los guiones no se corrieron |
+| 3. Caídas (CRM apagado / runtime apagado) | **OK** | ver §7: con el CRM caído, 2B responde `CRM_INALCANZABLE: fetch failed` y no envía; con el runtime caído, el CRM sigue en **200**; al reiniciar, ACK firmado y campaña resuelta |
+| 4. Batería multi-tenant, rol runtime, restauración | **OK** | ver §7: **26/26**, rol de runtime intacto (R8) y restauración **V1-V5** con `pg_dump`/`pg_restore` reales |
 | 5. Worker real con cola vacía | **OK (cubierto)** | lo prueba el paso 7 del smoke (13/13) y `TB-01` de ULTRA |
 
 **Pendiente declarado por el constructor:** `e2e-selftest` muere por OOM del
@@ -69,8 +69,33 @@ cgroup de 3 GB en la ráfaga final (700 peticiones); su sección equivalente,
 
 ## 6. Pendientes
 
-1. **Puntos 1, 3 y 4 del protocolo** (build del CRM, caídas, batería
-   multi-tenant + rol runtime + restauración).
-2. **`e2e-selftest` completo** en una máquina con memoria suficiente.
-3. **Cerrar la #22** o fusionarla como registro del encargo.
-4. **B3/B4**, en pausa por decisión del propietario.
+1. **Punto 1 del protocolo**: build del CRM y `-r lint` completo (CI los cubre;
+   en este PC el build son ~17 min).
+2. **`e2e-selftest` completo** en una máquina con memoria suficiente (el
+   constructor lo vio morir por OOM del cgroup de 3 GB en la ráfaga final).
+3. **B3/B4**, en pausa por decisión del propietario.
+
+La #22 quedó **cerrada** con su comentario: el encargo se ejecutó y la
+implementación vive en `main` (PR #23).
+
+## 7. Punto 3 — caídas (ejecutado 2026-12-07, ~10:20)
+
+| Escenario | Resultado |
+|---|---|
+| CRM **vivo**: campaña en 2B con un contacto sin consentimiento | `COMPLETED`, `SENT=0`, ítem `LOCK_EXCLUDED` — 2B resolvió **con la respuesta del CRM** |
+| CRM **caído**: crear la misma campaña | HTTP **400** `{"error":"el dueño del consentimiento no respondió: CRM_INALCANZABLE: fetch failed"}` — **no envía** |
+| CRM caído: 2A / 2B / runtime | siguen con **HTTP 200** (no se caen con el CRM) |
+| **Agent-runtime caído**: CRM | **HTTP 200** — el CRM sigue vivo |
+| Recuperación (runtime reiniciado) | `[OK] Cableado CRM → agent-runtime verificado con un despacho firmado (ACK evt_cableado_…)` |
+| Recuperación (2B) | campaña nueva → `SKIPPED_NO_CONSENT`, `SENT=0` |
+
+## 8. Punto 4 — bases nuevas (ejecutado 2026-12-07, ~10:25)
+
+| Guion | Resultado |
+|---|---|
+| `bateria-multi-tenant.mjs` sobre base `_test` migrada | **26/26**, 0 fallos, 2,7 s (aislamiento, credenciales y llaves por organización) |
+| `verificar-rol-runtime.mjs` (base quieta) | exit 0; **R8**: «el clúster queda EXACTAMENTE como al empezar (ni contraseñas ni roles nuevos)» |
+| `verificar-restauracion.mjs` con `pg_dump`/`pg_restore` (PostgreSQL 16) sobre `whatspower_restore_test` | exit 0; **V1** filas iguales por tabla · **V2** RLS íntegra · **V3** cadena de hash de `audit_log` · **V4** **39 migraciones** · **V5** operable |
+
+Las bases y el volcado de prueba se borraron al terminar; el clúster queda como
+estaba.
