@@ -322,8 +322,11 @@ async function elHilo(cerebro) {
     ok("llegó exactamente un conversation.deleted", olvidos.length === 1, `llegaron ${olvidos.length}`);
     ok("firmado como un turno, sobre el cuerpo crudo", o?.firmaOk === true);
     ok(
-      "con x-whatspower-event, con la organización y SIN id de despacho",
-      o?.cabeceras.evento === "conversation.deleted" && Boolean(o?.cabeceras.org) && o?.cabeceras.dispatch === null,
+      "con x-whatspower-event, con la organización y SIN cabeceras del turno (§2)",
+      o?.cabeceras.evento === "conversation.deleted" &&
+        Boolean(o?.cabeceras.org) &&
+        o?.cabeceras.firma === null &&
+        o?.cabeceras.timestamp === null,
       JSON.stringify(o?.cabeceras)
     );
     ok("las claves, en el orden del contrato", JSON.stringify(Object.keys(o?.evento ?? {})) === JSON.stringify(CLAVES_DEL_OLVIDO), JSON.stringify(Object.keys(o?.evento ?? {})));
@@ -353,8 +356,8 @@ async function elHilo(cerebro) {
     const turno = await hasta(() => cerebro.turnos(nueva.id)[0]);
     ok(
       "al cerebro le llega como una conversación nueva (otro conversation.id, la misma identidad)",
-      Boolean(turno) && turno.evento.messages.length === 1 && turno.evento.contact.id === contactId,
-      JSON.stringify(turno?.evento?.messages?.length)
+      Boolean(turno) && turno.evento.messageIds.length === 1 && turno.evento.contact.id === contactId,
+      JSON.stringify(turno?.evento?.messageIds?.length)
     );
   }
 }

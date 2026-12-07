@@ -308,33 +308,31 @@ async function pausaPorElEquipo(cerebro) {
 
   const turnos = cerebro.turnos(cv.id);
   const vuelta = turnos[1]?.evento;
-  ok("UN despacho nuevo, con lo que el cliente acaba de escribir", turnos.length === 2 && (vuelta?.messages ?? []).some((m) => m.text === "entonces, ¿cuánto sale?"), JSON.stringify(turnos.map((t) => t.evento?.messages?.length)));
-  const nota = vuelta?.humanAttention;
   ok(
-    "el despacho anuncia atencion_humana y lleva la nota con lo que dijo el equipo",
-    (vuelta?.capabilities ?? []).includes("atencion_humana") &&
-      typeof nota?.since === "string" &&
-      (nota?.messages ?? []).some((m) => m.author === "team" && m.text === cotiza),
-    JSON.stringify(nota ?? null)
+    "UN despacho nuevo, con lo que el cliente acaba de escribir",
+    turnos.length === 2 && (vuelta?.turn?.text ?? "").split("\n").includes("entonces, ¿cuánto sale?"),
+    JSON.stringify(turnos.map((t) => t.evento?.messageIds?.length))
   );
-  // Lo que el cliente escribió después de la persona no se ha contestado:
-  // viaja en la ráfaga (`messages`) y por eso no se repite en la nota.
+  /**
+   * 076 — La nota de atención humana y la capacidad `atencion_humana` son del
+   * evento INTERNO del CRM: el envoltorio §4 del contrato no las cruza (solo
+   * ids, texto y media). Lo observable en el arnés es la ráfaga completa.
+   */
   ok(
     "lo que el cliente escribió durante la pausa viaja en la ráfaga",
-    ["ok, déjame ver", "¿siguen ahí?"].every((t) => (vuelta?.messages ?? []).some((m) => m.text === t)),
-    JSON.stringify((vuelta?.messages ?? []).map((m) => m.text))
-  );
-  ok(
-    "la nota no repite la ráfaga (esa viaja en messages) ni lo que dijo la IA",
-    !(nota?.messages ?? []).some((m) => m.text === "entonces, ¿cuánto sale?" || m.text === "hola, ¿cuánto cuesta la limpieza?"),
-    JSON.stringify(nota?.messages ?? null)
+    ["ok, déjame ver", "¿siguen ahí?"].every((t) => (vuelta?.turn?.text ?? "").split("\n").includes(t)),
+    JSON.stringify(vuelta?.turn?.text)
   );
 
   await hasta(async () => cerebro.respuestasDe(cv.id).length >= 2);
   await escribeYEspera(c, "perfecto, ¿y el horario?", cv.id, 5);
   await hasta(async () => cerebro.turnos(cv.id).length >= 3);
   const t3 = cerebro.turnos(cv.id)[2]?.evento;
-  ok("el cerebro ya contestó: el despacho siguiente no lleva la nota", !!t3 && t3.humanAttention === undefined, JSON.stringify(t3?.humanAttention ?? null));
+  ok(
+    "el cerebro ya contestó: el despacho siguiente trae SOLO el mensaje nuevo",
+    !!t3 && t3.messageIds.length === 1 && (t3.turn?.text ?? "") === "perfecto, ¿y el horario?",
+    JSON.stringify({ ids: t3?.messageIds, texto: t3?.turn?.text })
+  );
 }
 
 async function hostilidad(cerebro) {
@@ -381,7 +379,11 @@ async function pausaManual(cerebro) {
   );
   await hasta(async () => cerebro.turnos(cv.id).length >= 2);
   const t = cerebro.turnos(cv.id);
-  ok("un despacho, sin nota: nadie del equipo escribió", t.length === 2 && t[1]?.evento?.humanAttention === undefined, JSON.stringify(t.map((x) => x.evento?.humanAttention ?? null)));
+  ok(
+    "un despacho con lo que el cliente acaba de escribir (la nota de atención humana es interna del CRM: §4 no la cruza)",
+    t.length === 2 && (t[1]?.evento?.turn?.text ?? "").length > 0,
+    JSON.stringify(t.map((x) => x.evento?.turn?.text ?? null))
+  );
 
   const m = await api(`/api/conversations/${cv.id}`, { method: "PATCH", body: JSON.stringify({ aiEnabled: false, pauseFor: "manana" }) });
   const fin = m.json?.conversation?.aiPausedUntil ? new Date(m.json.conversation.aiPausedUntil) : null;

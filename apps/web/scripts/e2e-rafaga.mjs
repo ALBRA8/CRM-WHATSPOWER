@@ -115,7 +115,7 @@ const conversaciones = async () => (await api("/api/conversations")).json?.conve
 const convDe = (name) => hasta(async () => (await conversaciones()).find((c) => c.contact.name === name));
 const lecturas = async () => (await api("/api/dev/wa-mock/outbox")).json?.lecturas ?? [];
 const lecturaDe = async (wamid) => (await lecturas()).find((l) => l.messageId === wamid && l.typing) ?? null;
-const textos = (turno) => (turno?.evento?.messages ?? []).map((m) => m.text ?? m.caption ?? m.type);
+const textos = (turno) => (turno?.evento?.turn?.text ?? "").split("\n");
 
 // ---------------------------------------------------------------------------
 
@@ -231,9 +231,12 @@ async function fotoYTexto(cerebro) {
   const turno = await hasta(() => cerebro.turnos(cv.id)[0], NORMAL + 8000);
   const t = textos(turno);
   ok(
-    "la foto y el texto viajan en el mismo despacho",
-    cerebro.turnos(cv.id).length === 1 && t.length === 2 && t.includes("esta es la pieza que se rompió"),
-    JSON.stringify(t)
+    "la foto y el texto viajan en el mismo despacho (§4: el texto va solo; la foto como mediaId)",
+    cerebro.turnos(cv.id).length === 1 &&
+      t.length === 1 &&
+      t.includes("esta es la pieza que se rompió") &&
+      turno?.evento?.turn?.media?.length === 1,
+    JSON.stringify({ textos: t, media: turno?.evento?.turn?.media })
   );
 }
 

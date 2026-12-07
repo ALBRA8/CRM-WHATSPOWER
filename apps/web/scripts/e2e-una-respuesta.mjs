@@ -140,7 +140,7 @@ async function main() {
   // el nombre del contacto, que viaja en el evento: el id de la conversación
   // todavía no existe cuando el caso se prepara.
   const porConv = new Map();
-  const de = (evento) => porConv.get(evento.contact?.displayName) ?? {};
+  const de = (evento) => porConv.get(evento.contact?.name) ?? {};
   cerebro.estado.conDispatchId = (e) => de(e).conDispatchId === true;
   cerebro.estado.callar = (e) => (typeof de(e).callar === "function" ? de(e).callar(e) : de(e).callar === true);
   cerebro.estado.demora = (e) => (typeof de(e).demora === "function" ? de(e).demora(e) : de(e).demora);
@@ -222,17 +222,23 @@ async function contrato(cerebro, porConv) {
   const e = despacho.evento;
   ok("firma válida", despacho.firmaOk);
   ok(
-    "`capabilities` trae dispatch_superado, al final del evento",
-    Array.isArray(e.capabilities) && e.capabilities.includes("dispatch_superado") && Object.keys(e).at(-1) === "capabilities",
+    "el cuerpo es el envoltorio del contrato (§4), con capabilities al final",
+    e.event === "conversation.turn.received" &&
+      typeof e.capabilities === "object" &&
+      Object.keys(e).at(-1) === "capabilities",
     JSON.stringify(Object.keys(e))
   );
-  ok("un despacho normal no trae `relaunch`", !("relaunch" in e));
-  ok("el dispatchId del cuerpo es el de la cabecera", e.dispatchId === despacho.cabeceras.dispatch);
+  ok("un despacho normal no trae `relaunch` (§4 no lo cruza)", !("relaunch" in e));
+  ok(
+    "el event_id es la clave de idempotencia (dsp_) y la cabecera de organización es el id",
+    /^dsp_[0-9a-z]{20}$/.test(e.event_id) && despacho.cabeceras.org === e.organization.id,
+    JSON.stringify({ event_id: e.event_id, org: despacho.cabeceras.org })
+  );
   await cerebro.esperar();
   const r = cerebro.respuestasDe(conv.id).find((x) => x.tipo === "mensaje");
   ok(
     "el cerebro contesta con su dispatchId y dropIfSuperseded, y sale (200)",
-    r?.status === 200 && r.dispatchId === e.dispatchId,
+    r?.status === 200 && r.dispatchId === e.event_id,
     JSON.stringify(r)
   );
 }
@@ -259,15 +265,15 @@ async function turnoSuperado(cerebro, porConv) {
   const segundo = await hasta(() => cerebro.de(conv.id)[1], TRAS_LA_VENTANA + 6000);
   ok("se abre un segundo despacho", Boolean(segundo));
   ok(
-    "el segundo trae TODA la ráfaga (las dos preguntas)",
-    Boolean(segundo) && [t1, t2].every((t) => segundo.evento.messages.some((m) => m.text === t)),
-    JSON.stringify(segundo?.evento?.messages?.map((m) => m.text))
+    "el segundo trae TODA la ráfaga (las dos preguntas, unidas por saltos)",
+    Boolean(segundo) && [t1, t2].every((t) => (segundo.evento.turn?.text ?? "").split("\n").includes(t)),
+    JSON.stringify(segundo?.evento?.turn?.text)
   );
   await hasta(() => cerebro.respuestasDe(conv.id).filter((x) => x.tipo === "mensaje").length >= 2, TRAS_LA_VENTANA + 15000);
   await cerebro.esperar();
   const resp = cerebro.respuestasDe(conv.id).filter((x) => x.tipo === "mensaje");
-  const delPrimero = resp.find((x) => x.dispatchId === despacho.evento.dispatchId);
-  const delSegundo = resp.find((x) => x.dispatchId === segundo?.evento?.dispatchId);
+  const delPrimero = resp.find((x) => x.dispatchId === despacho.evento.event_id);
+  const delSegundo = resp.find((x) => x.dispatchId === segundo?.evento?.event_id);
   ok(
     "la respuesta al turno superado → 409 dispatch_superado",
     delPrimero?.status === 409 && delPrimero.json?.error?.code === "dispatch_superado",
@@ -313,7 +319,7 @@ async function dispatchIdInvalido(cerebro, porConv) {
   const a = abiertas[0];
   const otra = abiertas.at(-1);
   if (!a || !otra || a === otra) return ok("hay dos conversaciones para probar", false);
-  const ajeno = cerebro.de(otra)[0]?.evento?.dispatchId;
+  const ajeno = cerebro.de(otra)[0]?.evento?.event_id;
   const desconocido = await bot("/api/bot/messages", {
     conversationId: a,
     text: "hola",
@@ -352,17 +358,17 @@ async function redDeSeguridad(cerebro, porConv) {
   const texto = `¿abren el sábado? ${MARCA}`;
   const { conv, despacho } = await abrir(cerebro, porConv, 4, "Dani Silencio", texto, { callar: true });
   if (!conv || !despacho) return ok("el turno llega al cerebro", false);
-  const ids = despacho.evento.messages.map((m) => m.id);
+  const ids = despacho.evento.messageIds;
 
   const r1 = await red(conv.id);
   ok("1er barrido: relanza el turno", r1.relanzados === 1 && r1.traspasados === 0, JSON.stringify(r1));
   const d2 = await hasta(() => cerebro.de(conv.id)[1], TRAS_LA_VENTANA + 6000);
   ok(
-    "el cerebro lo recibe otra vez con relaunch: 1 y los mismos mensajes",
-    d2?.evento?.relaunch === 1 && JSON.stringify(d2.evento.messages.map((m) => m.id)) === JSON.stringify(ids),
-    JSON.stringify({ relaunch: d2?.evento?.relaunch, ids: d2?.evento?.messages?.map((m) => m.id) })
+    "el cerebro lo recibe otra vez, con los MISMOS mensajes (el contador de relanza lo reporta el CRM arriba; §4 no lo cruza)",
+    Boolean(d2) && JSON.stringify(d2.evento.messageIds) === JSON.stringify(ids),
+    JSON.stringify({ ids: d2?.evento?.messageIds, esperados: ids })
   );
-  ok("con un dispatchId nuevo", Boolean(d2) && d2.evento.dispatchId !== despacho.evento.dispatchId);
+  ok("con un event_id nuevo", Boolean(d2) && d2.evento.event_id !== despacho.evento.event_id);
 
   // Dos barridos a la vez: el mismo despacho no se relanza dos veces.
   const [r2a, r2b] = await Promise.all([red(conv.id), red(conv.id)]);
@@ -372,7 +378,11 @@ async function redDeSeguridad(cerebro, porConv) {
     JSON.stringify([r2a, r2b])
   );
   const d3 = await hasta(() => cerebro.de(conv.id)[2], TRAS_LA_VENTANA + 6000);
-  ok("llega con relaunch: 2", d3?.evento?.relaunch === 2, JSON.stringify(d3?.evento?.relaunch));
+  ok(
+    "llega el tercer despacho, con los mismos mensajes",
+    Boolean(d3) && JSON.stringify(d3?.evento?.messageIds) === JSON.stringify(ids),
+    JSON.stringify(d3?.evento?.messageIds)
+  );
 
   const r3 = await red(conv.id);
   ok("3er barrido: ya no relanza, pasa a una persona", r3.traspasados === 1 && r3.relanzados === 0, JSON.stringify(r3));

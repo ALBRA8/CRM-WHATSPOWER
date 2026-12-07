@@ -52,15 +52,15 @@ const MARCA = `#${RUN}`;
 const DIGITOS = String(Date.now() % 1_000_000).padStart(6, "0");
 const telefono = (n) => `52155${DIGITOS}${String(n).padStart(2, "0")}`;
 
-const CLAVES_DEL_EVENTO = [
-  "dispatchId",
-  "organization",
+const CLAVES_DEL_CONTRATO = [
+  // §4 — el envoltorio del contrato estándar (lo que cruza la red), en orden.
+  "event",
+  "event_id",
   "conversation",
   "contact",
-  "messages",
-  "firstMessageAt",
-  "lastMessageAt",
-  // 075: lo que el CRM sabe hacer, al final (el cuerpo gemelo no la lleva).
+  "organization",
+  "messageIds",
+  "turn",
   "capabilities",
 ];
 
@@ -467,38 +467,37 @@ async function unMensaje(cerebro) {
   );
 
   const e = llego.evento;
-  ok("la firma valida sobre el cuerpo crudo con BOT_API_KEY", llego.firmaOk);
   ok(
-    "con las cabeceras del contrato",
-    llego.cabeceras.dispatch === e.dispatchId &&
-      Boolean(llego.cabeceras.org) &&
+    "la firma del contrato valida sobre el cuerpo crudo (X-Signature con ALBRA_CRM_HMAC_SECRET)",
+    llego.firmaOk
+  );
+  ok(
+    "con las cabeceras del contrato (Bearer, X-Signature, X-Timestamp, X-Org-Id)",
+    llego.cabeceras.bearerOk === true &&
+      typeof llego.cabeceras.firma === "string" &&
+      Number(llego.cabeceras.timestamp) > 0 &&
+      llego.cabeceras.org === e.organization.id &&
       llego.cabeceras.evento === null &&
       String(llego.cabeceras.tipo).startsWith("application/json"),
     JSON.stringify(llego.cabeceras)
   );
-  ok("dispatchId con prefijo dsp_", /^dsp_[0-9a-z]{20}$/.test(e.dispatchId), e.dispatchId);
   ok(
-    "las claves del evento, en el orden del contrato",
-    JSON.stringify(Object.keys(e)) === JSON.stringify(CLAVES_DEL_EVENTO),
+    "las claves del cuerpo, en el orden del contrato (§4)",
+    JSON.stringify(Object.keys(e)) === JSON.stringify(CLAVES_DEL_CONTRATO),
     Object.keys(e).join(",")
   );
+  ok("event_id con prefijo dsp_ (la clave de idempotencia del contrato)", /^dsp_[0-9a-z]{20}$/.test(e.event_id), e.event_id);
   ok(
-    "conversación: la de la bandeja, canal whatsapp, IA activa y ventana abierta",
-    e.conversation.id === conv.id &&
-      e.conversation.channel === "whatsapp" &&
-      e.conversation.aiEnabled === true &&
-      e.conversation.windowOpen === true &&
-      typeof e.conversation.windowExpiresAt === "string",
+    "la conversación del turno es la de la bandeja, canal whatsapp",
+    e.conversation.id === conv.id && e.conversation.channel === "whatsapp",
     JSON.stringify(e.conversation)
   );
   ok(
-    "un mensaje, el del cliente, sin adjunto",
-    e.messages.length === 1 &&
-      e.messages[0].text === texto &&
-      e.messages[0].type === "text" &&
-      e.messages[0].mediaId === null &&
-      !("mimeType" in e.messages[0]),
-    JSON.stringify(e.messages)
+    "un mensaje, el del cliente, sin adjunto (§4: messageIds + turn)",
+    e.messageIds.length === 1 &&
+      e.turn.text === texto &&
+      e.turn.media.length === 0,
+    JSON.stringify(e.turn)
   );
   ok(
     "el evento no lleva el token de WhatsApp ni la llave",
@@ -510,7 +509,7 @@ async function unMensaje(cerebro) {
   const identidadCrm = ctx.json?.contact?.identity ?? ctx.json?.contact?.waIdentity;
   ok(
     "la identidad del evento es la que acepta /api/bot/context",
-    Boolean(identidadCrm) && e.contact.identity === identidadCrm && e.contact.displayName === nombre,
+    Boolean(identidadCrm) && e.contact.identity === identidadCrm && e.contact.name === nombre,
     `${e.contact.identity} vs ${identidadCrm}`
   );
 
@@ -562,13 +561,14 @@ async function rafaga(cerebro) {
   const todos = cerebro.de(conv.id);
   ok("exactamente uno", todos.length === 1, String(todos.length));
   ok(
-    "con los cinco mensajes, en orden",
-    JSON.stringify(todos[0]?.evento.messages.map((m) => m.text)) === JSON.stringify(textos),
-    JSON.stringify(todos[0]?.evento.messages.map((m) => m.text))
+    "con los cinco mensajes, en orden (§4: el texto de la ráfaga va unido por saltos)",
+    JSON.stringify((todos[0]?.evento.turn.text ?? "").split("\n")) === JSON.stringify(textos),
+    JSON.stringify(todos[0]?.evento.turn.text)
   );
   ok(
-    "firstMessageAt ≤ lastMessageAt",
-    Date.parse(todos[0]?.evento.firstMessageAt) <= Date.parse(todos[0]?.evento.lastMessageAt)
+    "y viajan los cinco ids de mensaje",
+    todos[0]?.evento.messageIds.length === textos.length,
+    JSON.stringify(todos[0]?.evento.messageIds)
   );
 }
 
@@ -590,14 +590,14 @@ async function enVuelo(cerebro) {
     const segundo = await hasta(() => cerebro.de(conv.id)[1], 3000 + COALESCE + 12000);
     ok("llega un segundo despacho", Boolean(segundo));
     ok(
-      "con otro dispatchId",
-      Boolean(segundo) && segundo.evento.dispatchId !== primero?.evento.dispatchId
+      "con otro event_id",
+      Boolean(segundo) && segundo.evento.event_id !== primero?.evento.event_id
     );
     ok(
-      "que trae la ráfaga completa: lo ya despachado y lo nuevo",
-      JSON.stringify(segundo?.evento.messages.map((m) => m.text)) ===
+      "que trae la ráfaga completa: lo ya despachado y lo nuevo (§4: texto unido por saltos)",
+      JSON.stringify((segundo?.evento.turn.text ?? "").split("\n")) ===
         JSON.stringify([`primero ${MARCA}`, `segundo ${MARCA}`]),
-      JSON.stringify(segundo?.evento.messages.map((m) => m.text))
+      JSON.stringify(segundo?.evento.turn.text)
     );
   } finally {
     cerebro.estado.modo = "ok";
@@ -649,14 +649,14 @@ async function mientrasPiensa(cerebro) {
   ok("llega un segundo despacho", Boolean(llego));
   ok(
     "con exactamente el segundo mensaje: ni vacío ni repitiendo el ya contestado",
-    llego?.evento.messages.length === 1 &&
-      llego.evento.messages[0].id === segundo.id &&
-      llego.evento.messages[0].text === dos,
-    JSON.stringify(llego?.evento.messages.map((m) => ({ id: m.id, text: m.text })))
+    llego?.evento.messageIds.length === 1 &&
+      llego.evento.messageIds[0] === segundo.id &&
+      llego.evento.turn.text === dos,
+    JSON.stringify({ ids: llego?.evento.messageIds, texto: llego?.evento.turn.text })
   );
   ok(
-    "firmado, y con otro dispatchId",
-    llego?.firmaOk === true && llego.evento.dispatchId !== primero.evento.dispatchId
+    "firmado, y con otro event_id",
+    llego?.firmaOk === true && llego.evento.event_id !== primero.evento.event_id
   );
 
   console.log("\n== 025·AC2: y no deja nada colgando ==");
@@ -701,7 +701,7 @@ async function personaEnLaVentana(cerebro) {
   ok(
     "el cerebro no recibe nada: ni el mensaje ya atendido ni un despacho vacío",
     cerebro.de(conv.id).length === 0,
-    JSON.stringify(cerebro.de(conv.id).map((r) => ({ id: r.evento?.dispatchId, mensajes: r.evento?.messages?.length })))
+    JSON.stringify(cerebro.de(conv.id).map((r) => ({ id: r.evento?.event_id, textos: r.evento?.turn?.text })))
   );
 
   console.log("\n== 025·AC5: se descarta, no cuenta como caída ==");
@@ -732,7 +732,7 @@ async function personaEnLaVentana(cerebro) {
   ok(
     "068: el mensaje está en la bandeja, pero no llegó al cerebro",
     cerebro.de(conv.id).length === 0,
-    JSON.stringify(cerebro.de(conv.id).map((r) => r.evento?.messages?.map((m) => m.text)))
+    JSON.stringify(cerebro.de(conv.id).map((r) => r.evento?.turn?.text))
   );
 
   console.log("\n== 068·AC3: el dueño reactiva la IA y el siguiente mensaje sí se despacha ==");
@@ -748,7 +748,7 @@ async function personaEnLaVentana(cerebro) {
    * Viajan los dos que nadie contestó (el de la pausa y el nuevo), como en la
    * 025: el despacho recuerda qué debe. El que ya contestó la persona, nunca.
    */
-  const textos = llego?.evento.messages.map((m) => m.text) ?? [];
+  const textos = (llego?.evento.turn.text ?? "").split("\n");
   ok(
     "el siguiente despacho trae lo que nadie contestó: el de la pausa y el nuevo",
     JSON.stringify(textos) === JSON.stringify([otro, tercero]),
@@ -774,22 +774,22 @@ async function adjunto(cerebro) {
   const conv = await convDe(nombre);
   if (!conv) return ok("la conversación existe", false);
   const llego = await hasta(() => cerebro.de(conv.id)[0], COALESCE + 12000);
-  const m = llego?.evento.messages[0];
+  const media = llego?.evento.turn.media ?? [];
   ok(
-    "el evento trae mediaId, mimeType y caption",
-    m?.type === "image" && m?.mediaId === mediaId && m?.mimeType === "image/jpeg" && m?.caption === `foto ${MARCA}`,
-    JSON.stringify(m)
+    "el turno trae el adjunto como mediaId (§4: el resto del adjunto no cruza la red)",
+    media.length === 1 && media[0] === mediaId,
+    JSON.stringify(media)
   );
   ok("y no el archivo", !llego?.crudo.includes("base64"));
-  if (m?.mediaId) {
-    const media = await fetch(`${BASE}/api/bot/media/${m.mediaId}`, {
+  if (media[0]) {
+    const mediaDesc = await fetch(`${BASE}/api/bot/media/${media[0]}`, {
       headers: { "x-api-key": BOT_KEY },
     });
-    const bytes = (await media.arrayBuffer()).byteLength;
+    const bytes = (await mediaDesc.arrayBuffer()).byteLength;
     ok(
       "ese mediaId se descarga por /api/bot/media",
-      media.status === 200 && bytes > 0 && String(media.headers.get("content-type")).startsWith("image/"),
-      `${media.status} ${media.headers.get("content-type")} ${bytes} bytes`
+      mediaDesc.status === 200 && bytes > 0 && String(mediaDesc.headers.get("content-type")).startsWith("image/"),
+      `${mediaDesc.status} ${mediaDesc.headers.get("content-type")} ${bytes} bytes`
     );
   }
 }
@@ -845,29 +845,19 @@ async function loQueDabaElWebhook(cerebro) {
   const llego = await hasta(() => {
     const nuevos = cerebro.de(conv.id).slice(antes);
     const ultimo = nuevos.at(-1);
-    return ultimo && ultimo.evento.messages.some((m) => m.type === "document") ? ultimo : null;
+    return ultimo && ultimo.evento.turn.media.includes(`doc${RUN}`) ? ultimo : null;
   }, COALESCE + 15000);
-  const msgs = llego?.evento.messages ?? [];
-  const ubicacion = msgs.find((m) => m.type === "location");
-  const tarjeta = msgs.find((m) => m.type === "contacts");
-  const pdf = msgs.find((m) => m.type === "document");
+  /**
+   * §4 solo cruza ids y texto: la ubicación y la tarjeta viajan sin contenido
+   * (no hay media id) y el PDF como su mediaId. La forma rica de lo que el
+   * webhook guardó la fija `tests/unit/despacho-contrato.test.ts`.
+   */
   ok(
-    "la ubicación viaja con coordenadas, nombre y dirección",
-    ubicacion?.location?.latitude === 19.4326 &&
-      ubicacion?.location?.longitude === -99.1332 &&
-      ubicacion?.location?.name === "Zócalo" &&
-      ubicacion?.location?.address === "Centro, CDMX",
-    JSON.stringify(ubicacion)
-  );
-  ok(
-    "la tarjeta viaja con el nombre del contacto",
-    JSON.stringify(tarjeta?.contacts) === JSON.stringify([{ name: "Luis Gómez" }]),
-    JSON.stringify(tarjeta)
-  );
-  ok(
-    "el PDF viaja con su nombre de archivo, después de caption",
-    pdf?.fileName === "cotizacion.pdf" && Object.keys(pdf).at(-1) === "fileName",
-    JSON.stringify(pdf)
+    "la ráfaga del despacho lleva el mensaje del anuncio y los tres mensajes, y el PDF como media",
+    llego?.evento.messageIds.length === 4 &&
+      JSON.stringify(llego?.evento.turn.media) === JSON.stringify([`doc${RUN}`]) &&
+      (llego?.evento.turn.text ?? "") === `vengo del anuncio ${MARCA}`,
+    JSON.stringify({ ids: llego?.evento.messageIds, turn: llego?.evento.turn })
   );
   ok("y la firma sigue siendo válida", llego?.firmaOk === true);
 }
@@ -949,7 +939,7 @@ async function otrosCanales(cerebro) {
       "despacho con canal messenger e identidad fb:",
       llego?.evento.conversation.channel === "messenger" &&
         llego?.evento.contact.identity === `fb:${psid}` &&
-        llego?.evento.messages[0]?.text === texto &&
+        llego?.evento.turn.text === texto &&
         llego?.firmaOk === true,
       JSON.stringify({ c: llego?.evento.conversation.channel, i: llego?.evento.contact.identity })
     );
@@ -1019,7 +1009,7 @@ async function otrosCanales(cerebro) {
     "despacho con canal instagram e identidad ig:",
     llego?.evento.conversation.channel === "instagram" &&
       llego?.evento.contact.identity === `ig:${igsid}` &&
-      llego?.evento.messages[0]?.text === texto &&
+      llego?.evento.turn.text === texto &&
       llego?.firmaOk === true,
     JSON.stringify({ c: llego?.evento.conversation.channel, i: llego?.evento.contact.identity })
   );
@@ -1082,13 +1072,14 @@ async function tiktok(cerebro) {
     "despacho con canal tiktok e identidad tt:",
     llego?.evento.conversation.channel === "tiktok" &&
       llego?.evento.contact.identity === `tt:${sender}` &&
-      llego?.evento.messages[0]?.text === texto &&
+      llego?.evento.turn.text === texto &&
       llego?.firmaOk === true,
     JSON.stringify({ c: llego?.evento.conversation.channel, i: llego?.evento.contact.identity })
   );
-  const vence = Date.parse(llego?.evento.conversation.windowExpiresAt ?? "");
+  // §4 no cruza la ventana en conversation: la publica en capabilities.windowOpenUntil.
+  const vence = Date.parse(llego?.evento.capabilities?.windowOpenUntil ?? "");
   ok(
-    "windowExpiresAt cae a 48 h del mensaje, no a 24",
+    "windowOpenUntil cae a 48 h del mensaje, no a 24",
     Math.abs(vence - t0 - 48 * 3600_000) < 5 * 60_000,
     `${((vence - t0) / 3600_000).toFixed(2)} h`
   );
@@ -1162,7 +1153,7 @@ async function pausas(cerebro) {
     "el turno encolado no se entregó",
     cerebro.de(conv2.id).length === 1,
     // De quién era: un despacho de más no se puede atribuir sin esto.
-    JSON.stringify(cerebro.de(conv2.id).map((r) => ({ id: r.evento?.dispatchId, textos: r.evento?.messages?.map((m) => m.text) })))
+    JSON.stringify(cerebro.de(conv2.id).map((r) => ({ id: r.evento?.event_id, textos: r.evento?.turn?.text })))
   );
   const despues = (await conversaciones()).find((c) => c.id === conv2.id);
   ok(
@@ -1205,8 +1196,8 @@ async function laboratorio(cerebro) {
   );
   ok(
     "un despacho de prueba no espera la ventana de agrupado",
-    turnos.length > 0 && turnos.every((r) => r.evento.messages.length === 1),
-    JSON.stringify(turnos.map((r) => r.evento.messages.length))
+    turnos.length > 0 && turnos.every((r) => r.evento.messageIds.length === 1),
+    JSON.stringify(turnos.map((r) => r.evento.messageIds.length))
   );
   // Lo que el cerebro manda DESPUÉS de traspasar él mismo esa conversación
   // (en `next dev` el traspaso puede llegar después de la quietud del runner,
@@ -1304,7 +1295,7 @@ async function cerebroCaido(cerebro) {
   ok("fueron tres intentos", intentos.length === 3, String(intentos.length));
   ok(
     "del MISMO despacho (el dispatchId es la clave de idempotencia)",
-    new Set(intentos.map((r) => r.evento.dispatchId)).size === 1
+    new Set(intentos.map((r) => r.evento.event_id)).size === 1
   );
   ok("todos firmados", intentos.every((r) => r.firmaOk));
   ok(
