@@ -938,7 +938,22 @@ async function main() {
       ...(ES_DEV && env2B.CRM_PORT_TIMEOUT_MS === undefined ? { CRM_PORT_TIMEOUT_MS: '8000' } : {}),
     }
     pids.push(lanzarSegundoPlano('2b-server', process.execPath, ['--experimental-strip-types', path.join(DIR_2B, 'src', 'server.ts')], DIR_2B, envComun2B))
-    pids.push(lanzarSegundoPlano('2b-worker', process.execPath, ['--experimental-strip-types', path.join(DIR_2B, 'src', 'worker-main.ts')], DIR_2B, envComun2B))
+    const pidWorker2B = lanzarSegundoPlano('2b-worker', process.execPath, ['--experimental-strip-types', path.join(DIR_2B, 'src', 'worker-main.ts')], DIR_2B, envComun2B)
+    pids.push(pidWorker2B)
+
+    // 2026-12-08 — El worker de 2B puede MORIR al arrancar si la BD de difusión
+    // está bloqueada un instante (ocurrió: `database is locked`); entonces el
+    // servidor sigue sano, las campañas quedan en PENDING y el arranque fallaba
+    // más tarde con un mensaje que no decía nada del worker. Se comprueba aquí,
+    // con nombre y afichero de log, en vez de dejar que se descubra por un
+    // PENDING sin explicación.
+    await new Promise((r) => setTimeout(r, 8000))
+    if (pidWorker2B?.pid && !procesoInfo(pidWorker2B.pid)) {
+      console.error('[ERROR] El worker de 2B murió al arrancar. Sin él las campañas quedan en PENDING y no se envía nada.')
+      console.error(`[ERROR] Revisa: ${path.join(DIR_LOGS, '2b-worker.log')}`)
+      console.error('[ERROR] Causa típica: la BD de difusión estaba bloqueada por otra instancia (cierra el ecosistema anterior y repite).')
+      return false
+    }
   }
 
   let qrActivo = false
