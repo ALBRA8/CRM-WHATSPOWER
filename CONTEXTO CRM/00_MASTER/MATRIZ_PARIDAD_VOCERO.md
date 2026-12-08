@@ -16,6 +16,14 @@
 > `client_id_metadata_document_supported`. Amplía las filas M6/M7 sin cambiar
 > su contrato: los clientes registrados siguen funcionando igual.
 
+> **Sincronización VOCERO 2.12.1 (2026-12-05):** portado el fix `538df5c`
+> «Ajustes → API ya no truena con API_V1=on» — Next 15.5.28 daba el id 0 al
+> módulo concatenado de `api-keys-client.tsx` con `oauth-apps` en el build de
+> Linux, el plugin del manifiesto lo trataba como falso y dejaba fuera
+> `ApiKeysClient` («Application error»). Renombrar el archivo
+> (`llaves-api-client.tsx`) le da otro id. Sin cambio de capacidad ni de
+> contrato: la fila M1 queda intacta.
+
 > **Estado tras la Fase 4 etapa 1 (2026-11-27):** VOCERO migrado íntegro a `apps/web`
 > sin cambios de código. `next build` compiló 142 rutas API + 28 páginas y el
 > esquema conserva sus 43 tablas — la verificación de esta migración está en
