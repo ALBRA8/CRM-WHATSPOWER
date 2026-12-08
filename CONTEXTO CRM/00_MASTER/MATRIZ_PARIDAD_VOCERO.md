@@ -3,7 +3,7 @@
 **Proyecto:** Construcción del nuevo CRM SaaS multi-tenant
 **Fase:** 2 — Inventario funcional y matriz de paridad de VOCERO
 **Fecha:** 2026-11-27
-**Fuente:** `vocero-crm` v2.12.2 (commits auditados: base `aa90a81` · 2.12.1 `538df5c` evaluada sin defecto local · 2.12.2 `992ccd3`, fix `2d7de74`, portado por PR #17 — registro de ambas al final, «Sincronización con el upstream VOCERO»), verificado por lectura directa de `src/`, `drizzle/`, `specs/`, `docs/` y `tests/`.
+**Fuente:** `vocero-crm` v2.12.2 (commits auditados: base `aa90a81` · 2.12.1 `538df5c` portada (renombrado aplicado por paridad con el upstream; sin defecto reproducible en este grafo) · 2.12.2 `992ccd3`, fix `2d7de74`, portado por PR #17 — registro de ambas al final, «Sincronización con el upstream VOCERO»), verificado por lectura directa de `src/`, `drizzle/`, `specs/`, `docs/` y `tests/`.
 
 > **Sincronización VOCERO 2.12.2 (2026-12-05):** portado el fix `2d7de74`
 > «OAuth acepta `client_id` por URL (Client ID Metadata Document)» — p. ej.
@@ -394,7 +394,7 @@ Tras la base auditada `aa90a81` (v2.12.0), el upstream aportó exactamente dos r
 ambas fix y sin migraciones. Este registro las cubre; ninguna cambia una fila de la
 matriz.
 
-### 2.12.1 (`538df5c`) — evaluada y descartada
+### 2.12.1 (`538df5c`) — portada (decisión final del propietario)
 
 - **Causa declarada por el upstream** (mensaje del commit `538df5c`): en su build de
   producción con Next 15.5.28 en Linux, el módulo concatenado de `api-keys-client.tsx`
@@ -419,8 +419,11 @@ matriz.
 - Medición del propietario en su máquina real (dev): 200 OK sin «Application error» —
   dev no puede discriminar este defecto (no hay manifiesto de cliente ni chunks
   minificados).
-- **Decisión:** renombrado no aplicado; fila M1 intacta; PR #16 cerrada sin merge
-  (`47b7238`).
+- **Decisión (2026-12-08, final):** el propietario ordenó **fusionarla** por
+  paridad con el upstream. El renombrado (`api-keys-client.tsx` →
+  `llaves-api-client.tsx`) **está aplicado** en `main` (`83665e7`, PR #16
+  reabierta). Es conductualmente neutro aquí: el defecto no se reproduce en este
+  grafo (Next fijado a 15.5.29) y la fila M1 queda intacta.
 
 Comandos reproducibles (dentro de `apps/web`):
 
