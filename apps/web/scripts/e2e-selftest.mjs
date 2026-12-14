@@ -112,7 +112,149 @@ async function limpiar() {
   await cerebro?.apagar().catch(() => {});
 }
 
-async function main() {
+/* ============================================================
+ * 2026-12-14 — Ejecución por grupos.
+ *
+ * El selftest se escribió como un guion de una sola pasada. En equipos de 3 a
+ * 8 GB la corrida completa muere por memoria (la ráfaga de R11 y la caché de
+ * Node), y no se podía saber qué parte falló sin leer 3.000 líneas de salida.
+ * Ahora se puede pedir UN grupo (o varios) y cada grupo se basta a sí mismo:
+ * prepara lo que necesita (su conversación, su interruptor) y no depende de
+ * que otro haya corrido antes.
+ *
+ *   --lista          imprime los grupos, la memoria estimada y la secuencia recomendada
+ *   --solo <id>      corre solo ese grupo (varios: --solo a,b)
+ *   --desde <id>     corre desde ese grupo hasta el final
+ *   --ayuda          explica las opciones
+ *
+ * La base común (cerebro falso, sesión del operador, conexión de WhatsApp, guía
+ * de inicio y override) corre SIEMPRE antes del grupo pedido: es la base sin
+ * la que ningún grupo puede hablar con la app.
+ * ============================================================ */
+
+/** Si no hay ninguna conversación (p. ej. --solo r11), crea una para que el
+ *  cerebro tenga sobre qué preguntar. */
+async function asegurarConversacion() {
+  const hay = ((await api("/api/conversations")).json?.conversations ?? []).length > 0;
+  if (hay) return;
+  const tel = `52155${String(Date.now()).slice(-7)}`;
+  await api("/api/dev/wa-mock/inbound", {
+    method: "POST",
+    body: JSON.stringify({ phoneNumberId: PN, from: tel, name: "Previa del grupo", text: "hola" }),
+  });
+  await sleep(1200);
+}
+
+/** Conversación de «Karla MX», la que usan los grupos de la API del bot.
+ *  Si el grupo de BSUID ya corrió, se reutiliza; si no, se crea aquí. */
+async function conversacionKarla() {
+  const existente = ((await api("/api/conversations")).json?.conversations ?? []).find(
+    (c) => c.contact.name === "Karla MX"
+  );
+  if (existente) return existente.id;
+  await api("/api/dev/wa-mock/inbound", {
+    method: "POST",
+    body: JSON.stringify({ phoneNumberId: PN, from: "5215550001234", name: "Karla MX", text: "uno" }),
+  });
+  await sleep(800);
+  await api("/api/dev/wa-mock/inbound", {
+    method: "POST",
+    body: JSON.stringify({ phoneNumberId: PN, from: "525550001234", text: "dos" }),
+  });
+  await sleep(800);
+  return ((await api("/api/conversations")).json?.conversations ?? []).find(
+    (c) => c.contact.name === "Karla MX"
+  )?.id;
+}
+
+const OPCIONES_AYUDA = `Uso: node scripts/e2e-selftest.mjs [opciones]
+
+Corre el self-test E2E contra la app en marcha (localhost). Sin opciones, corre
+TODOS los grupos en orden, como siempre.
+
+  --lista          Muestra los grupos, la memoria estimada de cada uno y la
+                   secuencia recomendada para equipos con poca RAM.
+  --solo <grupo>   Corre SOLO ese grupo (varios: --solo a,b). Cada grupo prepara
+                   lo que necesita; no depende de que otro haya corrido antes.
+  --desde <grupo>  Corre desde ese grupo hasta el final.
+  --ayuda          Esta ayuda.
+
+La base común (cerebro falso, sesión del operador, conexión de WhatsApp, guía
+de inicio y override del webhook) corre siempre antes del grupo pedido.
+`;
+
+const SECUENCIA_POCA_RAM = `Secuencia recomendada:
+
+  Equipo de 3 a 4 GB — un grupo por proceso, en este orden:
+    node --env-file=.env.e2e-036 scripts/e2e-selftest.mjs --solo bsuid
+    node --env-file=.env.e2e-036 scripts/e2e-selftest.mjs --solo bot-api
+    node --env-file=.env.e2e-036 scripts/e2e-selftest.mjs --solo fr022
+    node --env-file=.env.e2e-036 scripts/e2e-selftest.mjs --solo coexistence
+    node --env-file=.env.e2e-036 scripts/e2e-selftest.mjs --solo botones
+    node --env-file=.env.e2e-036 scripts/e2e-selftest.mjs --solo agenda
+    node --env-file=.env.e2e-036 scripts/e2e-selftest.mjs --solo atribucion
+    node --env-file=.env.e2e-036 scripts/e2e-selftest.mjs --solo anuncio
+    node --env-file=.env.e2e-036 scripts/e2e-selftest.mjs --solo r11
+
+  Equipo de 6 a 8 GB — dos pasadas, dejando R11 (la ráfaga de 700) para el final:
+    node --env-file=.env.e2e-036 scripts/e2e-selftest.mjs --solo bsuid,bot-api,fr022,coexistence,botones,agenda,atribucion,anuncio
+    node --env-file=.env.e2e-036 scripts/e2e-selftest.mjs --solo r11
+
+  Corrida completa (equipo con memoria de sobra):
+    node --env-file=.env.e2e-036 scripts/e2e-selftest.mjs
+
+  Desde un grupo hasta el final:
+    node --env-file=.env.e2e-036 scripts/e2e-selftest.mjs --desde bot-api
+`;
+
+function parseOpciones(args) {
+  const op = { lista: false, ayuda: false, solo: [], desde: null };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--lista") op.lista = true;
+    else if (a === "--ayuda" || a === "--help" || a === "-h") op.ayuda = true;
+    else if (a === "--solo") {
+      op.solo.push(...String(args[++i] ?? "").split(",").map((s) => s.trim()).filter(Boolean));
+    } else if (a === "--desde") {
+      op.desde = String(args[++i] ?? "").trim();
+    } else {
+      console.error(`Opción desconocida: ${a}\n`);
+      console.error(OPCIONES_AYUDA);
+      process.exit(2);
+    }
+  }
+  return op;
+}
+
+function seleccionarGrupos(op) {
+  const ids = GRUPOS.map((g) => g.id);
+  const indice = (id) => {
+    const i = ids.indexOf(id);
+    if (i < 0) {
+      console.error(`Grupo desconocido: "${id}". Grupos: ${ids.join(", ")}.\n`);
+      process.exit(2);
+    }
+    return i;
+  };
+  if (op.solo.length) {
+    return [...new Set(op.solo)].map((id) => GRUPOS[indice(id)]);
+  }
+  if (op.desde) return GRUPOS.slice(indice(op.desde));
+  return GRUPOS;
+}
+
+function imprimirLista() {
+  console.log("Grupos del self-test E2E (memoria estimada por proceso, no medida):\n");
+  for (const g of GRUPOS) {
+    console.log(`  ${g.id.padEnd(12)} ${g.memoria.padEnd(10)} ${g.titulo}`);
+    console.log(`  ${" ".repeat(12)} ${" ".repeat(10)} ${g.descripcion}`);
+  }
+  console.log("");
+  console.log(SECUENCIA_POCA_RAM);
+}
+
+/** La base común: sin ella no hay con quién hablar. Corre siempre. */
+async function prepararBase() {
   if (!BOT_KEY || BOT_KEY.length < 16) {
     console.error(
       "BOT_API_KEY ausente o corta (<16): los checks de /api/bot/* no pueden correr."
@@ -160,7 +302,15 @@ async function main() {
   await api("/api/dev/wa-mock/outbox", { method: "DELETE" });
 
   await overrideChecks();
+}
 
+async function r11Grupo() {
+  await asegurarConversacion();
+  await r11BotChecks();
+}
+
+
+async function bsuidGrupo() {
   console.log("\n== us-bsuid: inbound sin wa_id ==");
   const inb1 = await api("/api/dev/wa-mock/inbound", {
     method: "POST",
@@ -377,7 +527,11 @@ async function main() {
       (await contactoDe())?.name === "Fede - obra Polanco",
       `nombre: ${(await contactoDe())?.name}`);
   }
+}
 
+async function botApiGrupo() {
+  // Este grupo prepara su propia conversación («Karla MX») si el de BSUID no corrió.
+  const convId = await conversacionKarla();
   console.log("\n== us-bot-api: autorización ==");
   const noKey = await api("/api/bot/media/media123");
   ok("media sin API key → 401", noKey.res.status === 401);
@@ -387,12 +541,11 @@ async function main() {
   ok("media con API key equivocada → 401", badKey.res.status === 401);
   const resetNoKey = await api("/api/bot/reset", {
     method: "POST",
-    body: JSON.stringify({ conversationId: mxConv?.id }),
+    body: JSON.stringify({ conversationId: convId }),
   });
   ok("reset sin API key → 401", resetNoKey.res.status === 401);
 
   console.log("\n== us-bot-api: typing + leído ==");
-  const convId = mxConv?.id;
   const outboxBeforeTyping =
     ((await api("/api/dev/wa-mock/outbox")).json?.outbox ?? []).length;
   const typ = await bot("/api/bot/typing", {
@@ -887,7 +1040,9 @@ async function main() {
   );
 
   await quienRespondeChecks(convId);
+}
 
+async function fr022Grupo() {
   console.log("\n== FR-022: pedir un humano no deja al cliente en silencio ==");
   {
     /**
@@ -983,7 +1138,9 @@ async function main() {
 
     await apagarAgente(api);
   }
+}
 
+async function coexistenceGrupo() {
   console.log("\n== 008: paridad inbox — echoes de coexistence (US1) ==");
   const LEAD = "5214627008001"; // canónica: 524627008001
 
@@ -1283,17 +1440,106 @@ async function main() {
     echoImg?.origin === "manual" && echoImg?.media?.fetchStatus === "available",
     JSON.stringify(echoImg?.media)
   );
+}
 
-  await respuestasDeBotonChecks();
-  await agendaChecks();
-  await atribucionChecks();
-  await anuncioDeOrigenChecks();
-  await r11BotChecks();
+/* ---- Tabla de grupos ---- */
+const GRUPOS = [
+  {
+    id: "bsuid",
+    titulo: "Inbox y contactos (us-bsuid)",
+    descripcion:
+      "Inbound sin wa_id, responder a un contacto sin teléfono, reconciliación 521/52, destinatario argentino (549→54) y nombre del contacto.",
+    memoria: "~0,5 GB",
+    ejecutar: bsuidGrupo,
+  },
+  {
+    id: "bot-api",
+    titulo: "API del bot (us-bot-api)",
+    descripcion:
+      "Autorización, typing y leído, media proxy, perfil y base de conocimiento, contexto, ficha, envío por el CRM, zona horaria, handoff, pausa/reset y «quién responde».",
+    memoria: "~0,6 GB",
+    ejecutar: botApiGrupo,
+  },
+  {
+    id: "fr022",
+    titulo: "Pedir un humano no deja al cliente en silencio (FR-022)",
+    descripcion: "El handoff se avisa al cliente y el cerebro sigue cerrando el turno.",
+    memoria: "~0,6 GB",
+    ejecutar: fr022Grupo,
+  },
+  {
+    id: "coexistence",
+    titulo: "008: paridad inbox — echoes de coexistence",
+    descripcion:
+      "Echo del dueño desde el teléfono, adjunto de salida e imagen entrante con su preview.",
+    memoria: "~0,6 GB",
+    ejecutar: coexistenceGrupo,
+  },
+  {
+    id: "botones",
+    titulo: "#78 respuestas de botón",
+    descripcion: "Un botón o fila de lista entrante entra como texto del cliente.",
+    memoria: "~0,6 GB",
+    ejecutar: respuestasDeBotonChecks,
+  },
+  {
+    id: "agenda",
+    titulo: "015 agenda y huecos por fecha",
+    descripcion: "Bandera de la agenda, disponibilidad, reservas y huecos por fecha.",
+    memoria: "~0,7 GB",
+    ejecutar: agendaChecks,
+  },
+  {
+    id: "atribucion",
+    titulo: "016 atribución",
+    descripcion: "Bandera de atribución y eventos CAPI.",
+    memoria: "~0,7 GB",
+    ejecutar: atribucionChecks,
+  },
+  {
+    id: "anuncio",
+    titulo: "016 anuncio de origen",
+    descripcion: "El anuncio de origen de un clic a WhatsApp.",
+    memoria: "~0,6 GB",
+    ejecutar: anuncioDeOrigenChecks,
+  },
+  {
+    id: "r11",
+    titulo: "R11: inundación sin key y contexto por BSUID",
+    descripcion: "700 peticiones sin key desde una IP y el contexto del contacto por bsuid.",
+    memoria: "~1,5 GB",
+    ejecutar: r11Grupo,
+  },
+];
 
-  await limpiar();
+async function main() {
+  const op = parseOpciones(process.argv.slice(2));
+  if (op.ayuda) {
+    console.log(OPCIONES_AYUDA);
+    return;
+  }
+  if (op.lista) {
+    imprimirLista();
+    return;
+  }
+  const grupos = seleccionarGrupos(op);
+
+  await prepararBase();
+  try {
+    for (const g of grupos) {
+      const t0 = Date.now();
+      console.log(`\n##### grupo ${g.id} — ${g.titulo} #####`);
+      await g.ejecutar();
+      console.log(`##### grupo ${g.id}: ${Date.now() - t0} ms #####`);
+    }
+  } finally {
+    await limpiar();
+  }
+
   console.log(`\n===== ${checks - failures}/${checks} checks OK, ${failures} fallos =====`);
   process.exit(failures > 0 ? 1 : 0);
 }
+
 
 /* ============================================================
  * #78 — Respuestas de botón. Cuando el cliente toca un botón de respuesta
