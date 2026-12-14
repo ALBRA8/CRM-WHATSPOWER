@@ -662,6 +662,9 @@ async function main() {
     //     antes, sus llamadas compiten con la compilación de las demás rutas
     //     (medido: 4 de 14 rutas «no calientes» solo por esa carrera).
     {
+      // Teléfono aparte para el calentamiento: no contamina los escenarios.
+      const telefonoWarm = telefono1.slice(0, -1) + (telefono1.endsWith('9') ? '8' : '9')
+      inventario.telefonos.add(telefonoWarm)
       const BASE_CRM = `http://127.0.0.1:${PUERTO_CRM}`
       const cabecerasWarm = { 'content-type': 'application/json', 'x-api-key': envCrm.BOT_API_KEY }
       const calientes = []
