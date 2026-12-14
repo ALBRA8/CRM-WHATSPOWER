@@ -99,6 +99,17 @@ const RAICES_ECOSISTEMA = () =>
  * hoy pertenece a OTRO proceso (el viejo murió y el SO reasignó el número) se
  * reconoce porque su hora de inicio no coincide con la guardada, y NO se mata.
  */
+function pidVivo(pid) {
+  if (!pid || typeof pid !== "number") return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    // EPERM: existe pero es de otro usuario. ESRCH: no existe.
+    return e?.code === "EPERM";
+  }
+}
+
 function procesoInfo(pid) {
   if (!pid || typeof pid !== 'number' || !Number.isFinite(pid)) return null
   try {
@@ -948,7 +959,7 @@ async function main() {
     // con nombre y afichero de log, en vez de dejar que se descubra por un
     // PENDING sin explicación.
     await new Promise((r) => setTimeout(r, 8000))
-    if (pidWorker2B?.pid && !procesoInfo(pidWorker2B.pid)) {
+    if (pidWorker2B?.pid && !pidVivo(pidWorker2B.pid)) {
       console.error('[ERROR] El worker de 2B murió al arrancar. Sin él las campañas quedan en PENDING y no se envía nada.')
       console.error(`[ERROR] Revisa: ${path.join(DIR_LOGS, '2b-worker.log')}`)
       console.error('[ERROR] Causa típica: la BD de difusión estaba bloqueada por otra instancia (cierra el ecosistema anterior y repite).')
