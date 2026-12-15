@@ -646,62 +646,132 @@ async function main() {
     const telefono1 = `521559${Math.floor(100000 + Math.random() * 899999)}`
     inventario.telefonos.add(telefono1)
 
-    // ---- Paso 1b: CALENTAR las rutas del turno. En `next dev` la PRIMERA
-    // llamada a cada ruta la compila: medido en este PC, `/api/bot/handoff`
-    // tardó 43,8 s, `/api/health` 31,9 s y `/api/bot/ficha` 2,7 s. Sin calentar,
-    // el cerebro aborta el turno por timeout y el smoke culpa al producto de un
-    // problema del servidor de desarrollo. Aquí se paga esa compilación UNA vez
-    // y el resto de la corrida mide comportamiento, no compilación.
-    const telefonoWarm = telefono1.slice(0, -1) + (telefono1.endsWith('9') ? '8' : '9')
-    inventario.telefonos.add(telefonoWarm)
-    try {
-      const t0 = Date.now()
-      const rutas = []
-      const pedir = async (metodo, ruta, cuerpo) => {
+    // ---- Paso 1b: CALENTAR TODAS las rutas que usan los pasos 2-7. En `next
+    // dev` la PRIMERA llamada a cada ruta la compila (medido: /api/bot/handoff
+    // 43,8 s; una copia recién clonada, sin caché, 164 s en total).
+    //
+    // 2026-12-14 — Reglas:
+    //  1) la lista cubre TODAS las rutas de los pasos siguientes, incluido el
+    //     proxy del LLM, el webhook de WhatsApp y el mock de Graph (por donde
+    //     sale la respuesta del agente);
+    //  2) cada ruta se visita con margen LARGO (300 s: la primera vez compila) y
+    //     se RE-VISITA con margen CORTO (5 s, hasta 3 intentos). Si no responde
+    //     a tiempo, la ruta NO quedó caliente y el paso 1b FALLA con el detalle;
+    //     antes el resultado se ignoraba y los timeouts salían en los pasos 2-7;
+    //  3) el inbound va AL FINAL: es el que dispara al cerebro y, si se pide
+    //     antes, sus llamadas compiten con la compilación de las demás rutas
+    //     (medido: 4 de 14 rutas «no calientes» solo por esa carrera).
+    {
+      // Teléfono aparte para el calentamiento: no contamina los escenarios.
+      const telefonoWarm = telefono1.slice(0, -1) + (telefono1.endsWith('9') ? '8' : '9')
+      inventario.telefonos.add(telefonoWarm)
+      const BASE_CRM = `http://127.0.0.1:${PUERTO_CRM}`
+      const cabecerasWarm = { 'content-type': 'application/json', 'x-api-key': envCrm.BOT_API_KEY }
+      const calientes = []
+      const pedir = (ruta, metodo, cuerpo, ms) =>
+        fetch(`${BASE_CRM}${ruta}`, {
+          method: metodo,
+          headers: cabecerasWarm,
+          ...(cuerpo !== undefined ? { body: JSON.stringify(cuerpo) } : {}),
+          signal: AbortSignal.timeout(ms),
+        })
+      const verificarCaliente = async (ruta, metodo, cuerpo) => {
+        for (let intento = 1; intento <= 3; intento++) {
+          try {
+            const r = await pedir(ruta, metodo, cuerpo, 5_000)
+            await r.arrayBuffer().catch(() => {})
+            return true
+          } catch {
+            await new Promise((res) => setTimeout(res, 2_000))
+          }
+        }
+        return false
+      }
+      const calentar = async (nombre, metodo, ruta, cuerpo) => {
         try {
-          const res = await fetch(`http://127.0.0.1:${PUERTO_CRM}${ruta}`, {
-            method: metodo,
-            headers: { 'content-type': 'application/json', 'x-api-key': envCrm.BOT_API_KEY },
-            ...(cuerpo ? { body: JSON.stringify(cuerpo) } : {}),
-            signal: AbortSignal.timeout(120_000),
+          const primera = await pedir(ruta, metodo, cuerpo, 300_000)
+          await primera.arrayBuffer().catch(() => {})
+        } catch (e) {
+          calientes.push({ nombre, ok: false, motivo: `primera visita: ${String(e?.message ?? e).slice(0, 80)}` })
+          return
+        }
+        const caliente = await verificarCaliente(ruta, metodo, cuerpo)
+        calientes.push(
+          caliente
+            ? { nombre, ok: true }
+            : { nombre, ok: false, motivo: 'no quedó caliente: 3 revisiones de 5 s sin respuesta' }
+        )
+      }
+
+      const t0 = Date.now()
+      const rutasDirectas = [
+        ['bot/profile', 'GET', '/api/bot/profile'],
+        ['bot/context?waIdentity', 'GET', `/api/bot/context?waIdentity=${telefonoWarm}`],
+        ['bot/context?conversationId', 'GET', '/api/bot/context?conversationId=warm'],
+        ['bot/lock', 'GET', `/api/bot/lock?contacto=${telefonoWarm}`],
+        ['bot/consentimiento', 'GET', `/api/bot/consentimiento?contacto=${telefonoWarm}&channel=whatsapp`],
+        ['bot/ficha', 'PUT', '/api/bot/ficha', { conversationId: 'warm', contactId: 'warm', ficha: {} }],
+        ['bot/stage', 'POST', '/api/bot/stage', { conversationId: 'warm', stage: 'warm' }],
+        ['bot/handoff', 'POST', '/api/bot/handoff', { conversationId: 'warm' }],
+        ['bot/messages', 'POST', '/api/bot/messages', { conversationId: 'warm', text: 'warm' }],
+        ['bot/typing', 'POST', '/api/bot/typing', { conversationId: 'warm' }],
+        ['bot/llm/chat/completions', 'POST', '/api/bot/llm/chat/completions', { model: 'warm', messages: [{ role: 'user', content: 'warm' }] }],
+        ['webhooks/wa', 'POST', `/api/webhooks/wa/${envCrm.META_WEBHOOK_VERIFY_TOKEN}`, {}],
+        [
+          'wa-mock/graph',
+          'POST',
+          `/api/dev/wa-mock/graph/${envCrm.META_GRAPH_API_VERSION ?? 'v25.0'}/${mutaciones.phoneNumberId}/messages`,
+          { messaging_product: 'whatsapp', to: telefonoWarm, type: 'text', text: { body: 'warm' } },
+        ],
+      ]
+      for (const [nombre, metodo, ruta, cuerpo] of rutasDirectas) {
+        await calentar(nombre, metodo, ruta, cuerpo)
+      }
+
+      // La cadena completa del turno: mock de Meta → webhook → despacho → cerebro.
+      // Al final, con las rutas del cerebro ya calientes.
+      {
+        const ruta = '/api/dev/wa-mock/inbound'
+        const cuerpo = {
+          phoneNumberId: mutaciones.phoneNumberId,
+          from: telefonoWarm,
+          name: 'Humo de Prueba (ecosistema-smoke)',
+          text: '[SMOKE-0] calentamiento',
+        }
+        try {
+          const r = await fetch(`${BASE_CRM}${ruta}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(cuerpo),
+            signal: AbortSignal.timeout(300_000),
           })
-          rutas.push(`${ruta} ${res.status}`)
-        } catch {
-          rutas.push(`${ruta} —`)
+          await r.arrayBuffer().catch(() => {})
+          if (!r.ok) {
+            calientes.push({ nombre: 'wa-mock/inbound', ok: false, motivo: `HTTP ${r.status}` })
+          } else {
+            const caliente = await verificarCaliente(ruta, 'POST', cuerpo)
+            calientes.push(
+              caliente
+                ? { nombre: 'wa-mock/inbound', ok: true }
+                : { nombre: 'wa-mock/inbound', ok: false, motivo: 'no quedó caliente: 3 revisiones de 5 s sin respuesta' }
+            )
+          }
+        } catch (e) {
+          calientes.push({ nombre: 'wa-mock/inbound', ok: false, motivo: String(e?.message ?? e).slice(0, 80) })
         }
       }
-      // La cadena completa del turno: mock de Meta → webhook → despacho.
-      try {
-        await fetch(`http://127.0.0.1:${PUERTO_CRM}/api/dev/wa-mock/inbound`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            phoneNumberId: mutaciones.phoneNumberId,
-            from: telefonoWarm,
-            name: 'Humo de Prueba (ecosistema-smoke)',
-            text: '[SMOKE-0] calentamiento',
-          }),
-          signal: AbortSignal.timeout(180_000),
-        })
-      } catch {
-        /* el calentamiento no es una aserción: se ignora su resultado */
-      }
-      await pedir('GET', '/api/bot/profile')
-      await pedir('GET', `/api/bot/context?waIdentity=${telefonoWarm}`)
-      await pedir('GET', `/api/bot/lock?contacto=${telefonoWarm}`)
-      await pedir('GET', `/api/bot/consentimiento?contacto=${telefonoWarm}&channel=whatsapp`)
-      await pedir('PUT', '/api/bot/ficha', { conversationId: 'warm', contactId: 'warm', ficha: {} })
-      await pedir('POST', '/api/bot/stage', { conversationId: 'warm', stage: 'warm' })
-      await pedir('POST', '/api/bot/handoff', { conversationId: 'warm' })
-      await pedir('POST', '/api/bot/messages', { conversationId: 'warm', text: 'warm' })
-      await pedir('POST', '/api/bot/typing', { conversationId: 'warm' })
+
+      // El cerebro puede tardar en terminar su turno de calentamiento; se le da
+      // un respiro para que no compita con los pasos 2-7.
+      await new Promise((res) => setTimeout(res, 4_000))
+
+      const malas = calientes.filter((c) => !c.ok)
       paso(
         '1b. Rutas del turno calientes (en dev la primera llamada las compila)',
-        true,
-        `${Date.now() - t0} ms · ${rutas.length} rutas`
+        malas.length === 0,
+        `${Date.now() - t0} ms · ${calientes.length - malas.length}/${calientes.length} rutas` +
+          (malas.length > 0 ? ` — FALLA: ${malas.map((c) => `${c.nombre} (${c.motivo})`).join('; ')}` : '')
       )
-    } catch (err) {
-      paso('1b. Rutas del turno calientes', true, `calentamiento incompleto: ${String(err).slice(0, 100)}`)
     }
 
     // ---- Paso 2: mensaje entrante → respuesta del agente marcada como IA + guardar_ficha
