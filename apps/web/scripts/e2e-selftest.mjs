@@ -1524,6 +1524,23 @@ async function main() {
   }
   const grupos = seleccionarGrupos(op);
 
+  // 2026-12-14 — urlDelDespacho() sale con process.exit(1) si falta
+  // BRAIN_DISPATCH_URL, así que no se puede atrapar: se comprueba ANTES y se
+  // dice el comando EXACTO para arrancar la app en la configuración e2e y
+  // correr este mismo grupo.
+  if (!(process.env.BRAIN_DISPATCH_URL ?? "").trim()) {
+    const pedido = op.solo.length
+      ? `--solo ${op.solo.join(",")}`
+      : op.desde
+        ? `--desde ${op.desde}`
+        : "--solo bsuid";
+    console.error("Falta BRAIN_DISPATCH_URL.\n");
+    console.error("Arranca la app en la configuración E2E y corre los grupos con:\n");
+    console.error(`  pnpm e2e:arranque ${pedido}\n`);
+    console.error("(desde la raíz del repositorio; levanta la app con el cerebro falso en :3261 y los mocks de WhatsApp y del LLM)");
+    process.exit(1);
+  }
+
   await prepararBase();
   try {
     for (const g of grupos) {
@@ -3712,4 +3729,3 @@ async function r11BotChecks() {
    *    que se comprueba arriba (us-bot-api: contexto conversacional).
    */
 }
-

@@ -18,6 +18,7 @@
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "ecosistema:start": "node scripts/arrancar-ecosistema.mjs",
     "ecosistema:stop": "node scripts/arrancar-ecosistema.mjs --stop",
-    "ecosistema:smoke": "node scripts/ecosistema-smoke.mjs"
+    "ecosistema:smoke": "node scripts/ecosistema-smoke.mjs",
+    "e2e:arranque": "node apps/web/scripts/e2e-arranque.mjs"
   }
 }
