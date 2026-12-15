@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!.env.e2e-036.example
 *.pem
 *.key
 

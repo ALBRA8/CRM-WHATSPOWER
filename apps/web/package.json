@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "node --env-file=.env scripts/e2e-selftest.mjs",
+    "e2e:arranque": "node scripts/e2e-arranque.mjs",
     "test:e2e:calendario": "node --env-file=.env scripts/e2e-calendario.mjs",
     "test:e2e:resultados": "node --env-file=.env scripts/e2e-resultados.mjs",
     "test:e2e:lista": "node --env-file=.env scripts/e2e-lista-compartida.mjs",

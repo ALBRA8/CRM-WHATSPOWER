@@ -619,7 +619,7 @@ export function register_crm_dispatch_route(
     // ---- 10. Auditoría best-effort + ACK + ejecución ASÍNCRONA --------------
     audit_best_effort(runtime, org_id, principal.subject, event, correlation_id ?? null);
     const context_manager = runtime.get_component<ContextManager>("context_manager");
-    const ctx: RunContext = context_manager.create_context(build_turn_task(event), {
+    const opcionesContexto = {
       org_id,
       agent_id,
       inputs: {
@@ -632,19 +632,56 @@ export function register_crm_dispatch_route(
         memory_record_id,
         dispatch_source: "crm_bridge",
       },
-    });
-    const turn_promise = executor
-      .execute_turn(event, ctx)
-      .catch((error) => {
+    };
+    const ctx: RunContext = context_manager.create_context(build_turn_task(event), opcionesContexto);
+
+    /*
+     * 2026-12-15 — Turno abortado: 1 reintento antes de traspasar.
+     *
+     * Diferencia con FR-022 (pedir un humano):
+     *   · FR-022 = el cerebro PIDE el traspaso (motivo `cliente`) y antes manda
+     *     su acuse al cliente; lo verifica el grupo `fr022` del selftest.
+     *   · Aquí el turno FALLA por un error TRANSITORIO (timeout/red/5xx/429 del
+     *     proveedor o del CRM): se reintenta UNA vez con contexto nuevo; si el
+     *     reintento sale bien, el traspaso NO ocurre. Si vuelve a fallar, se
+     *     traspasa con motivo `error`.
+     *   · El cliente NO recibe aviso automático en este camino (decisión
+     *     pendiente del dueño). Tampoco es la red de seguridad del CRM
+     *     (`sin_respuesta`), que actúa cuando el cerebro no contesta despachos.
+     */
+    const ejecutarTurno = (intento: number): Promise<unknown> => {
+      const ctxTurno =
+        intento === 1 ? ctx : context_manager.create_context(build_turn_task(event), opcionesContexto);
+      return executor.execute_turn(event, ctxTurno).catch(async (error) => {
+        if (intento < 2 && error_transitorio(error)) {
+          runtime.logger.warn("crm.turn_retry", {
+            event_id: event.event_id,
+            execution_id: ctxTurno.execution_id,
+            org_id,
+            intento,
+            max: 2,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          await new Promise((r) => setTimeout(r, 400));
+          return ejecutarTurno(intento + 1);
+        }
         runtime.logger.error("crm.turn_executor_failed", {
           event_id: event.event_id,
-          execution_id: ctx.execution_id,
+          execution_id: ctxTurno.execution_id,
           org_id,
           error: error instanceof Error ? error.message : String(error),
         });
+        // Política del turno abortado: traspaso a humano con motivo `error` (el
+        // cliente no recibe un mensaje inventado). Mismo bookkeeping que el
+        // turno para que pending_work() lo espere.
+        const handoff_promise = executor
+          .handoff_por_fallo(event, error)
+          .finally(() => work.delete(handoff_promise));
+        work.add(handoff_promise);
         return null;
-      })
-      .finally(() => work.delete(turn_promise));
+      });
+    };
+    const turn_promise = ejecutarTurno(1).finally(() => work.delete(turn_promise));
     work.add(turn_promise);
 
     const ack: Record<string, unknown> = {
@@ -692,6 +729,32 @@ export async function install_crm_dispatch(
     throw new ValidationError("el puente de dispatch no llegó a registrarse");
   }
   return { ...listening, bridge: bridge! };
+}
+
+/**
+ * 2026-12-15 — ¿El fallo del turno es TRANSITORIO? Solo entonces se reintenta
+ * una vez antes de traspasar: red caída/tiempo agotado o 5xx/429 del proveedor.
+ * Un 4xx del proveedor, contrato o permisos es definitivo.
+ */
+function error_transitorio(error: unknown): boolean {
+  const e = error as
+    | { name?: string; code?: string; message?: string; details?: { status?: number } }
+    | null;
+  const nombre = String(e?.name ?? "");
+  const codigo = String(e?.code ?? "");
+  const mensaje = String(e?.message ?? "");
+  if (
+    nombre === "AbortError" ||
+    /aborted|timeout|timed out|ECONNRESET|ECONNREFUSED|ETIMEDOUT|fetch failed|network/i.test(mensaje)
+  ) {
+    return true;
+  }
+  if (codigo === "provider_network_error" || codigo === "provider_timeout") return true;
+  if (codigo === "provider_http_error") {
+    const status = Number(e?.details?.status ?? 0);
+    return status >= 500 || status === 429;
+  }
+  return false;
 }
 
 function header_of(req: http.IncomingMessage, name: string): string | null {

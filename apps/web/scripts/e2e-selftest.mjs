@@ -1011,7 +1011,9 @@ async function botApiGrupo() {
     JSON.stringify(rst.json)
   );
   await sleep(400);
-  convs = (await api("/api/conversations")).json?.conversations ?? [];
+  // 2026-12-14 — `convs` era una variable del grupo bsuid; este grupo se basta
+  // a sí mismo (su propia lectura).
+  const convs = (await api("/api/conversations")).json?.conversations ?? [];
   const afterReset = convs.find((c) => c.id === convId);
   ok(
     "reset reactiva la IA (sale del handoff)",
@@ -1091,7 +1093,10 @@ async function fr022Grupo() {
     await decir("quiero hablar con un humano", 1);
     // Lo que se espera es el TRASPASO; cuánto tarde la ventana de agrupado no
     // es asunto del check.
-    await hasta(async () => Boolean((await convDe())?.handoffAt), 25000);
+    // 2026-12-15 — 25 s no alcanzaban en dev cuando /api/bot/handoff compila en
+    // la primera visita (medido: 24,4 s la sola petición) y el acuse ya había
+    // salido; el traspaso es lo que se verifica, no cuánto tarda el servidor.
+    await hasta(async () => Boolean((await convDe())?.handoffAt), 60000);
     const conv = await convDe();
     ok(
       "el cerebro traspasa con el motivo `cliente`",
@@ -1100,7 +1105,7 @@ async function fr022Grupo() {
     );
 
     if (conv) {
-      await hasta(async () => (await salientesDe(conv.id)).length > 0, 5000);
+      await hasta(async () => (await salientesDe(conv.id)).length > 0, 20000);
       const salientes = await salientesDe(conv.id);
       ok(
         "el cliente recibe el acuse antes del traspaso (no silencio)",
@@ -1358,7 +1363,19 @@ async function coexistenceGrupo() {
       waMessageId: "wamid.e2e.008.in.img",
     }),
   });
-  await sleep(1600); // ingesta + descarga in-process del binario
+  // 2026-12-15 — era un sleep fijo de 1,6 s; con la máquina cargada la descarga
+  // in-process del binario todavía estaba pendiente y el check fallaba por
+  // TIMING, no por producto. Se espera a que la descarga termine (o se agota).
+  await hasta(
+    async () => {
+      const msgs = (await api(`/api/conversations/${conv008.id}/messages`)).json?.messages ?? [];
+      return msgs.some(
+        (m) => m.media?.caption === "foto de mi negocio" && m.media?.fetchStatus === "available"
+      );
+    },
+    30000,
+    500
+  );
   const msgs6 = (await api(`/api/conversations/${conv008.id}/messages`)).json?.messages ?? [];
   const inImg = msgs6.find((m) => m.media?.caption === "foto de mi negocio");
   ok(
@@ -1524,6 +1541,23 @@ async function main() {
   }
   const grupos = seleccionarGrupos(op);
 
+  // 2026-12-14 — urlDelDespacho() sale con process.exit(1) si falta
+  // BRAIN_DISPATCH_URL, así que no se puede atrapar: se comprueba ANTES y se
+  // dice el comando EXACTO para arrancar la app en la configuración e2e y
+  // correr este mismo grupo.
+  if (!(process.env.BRAIN_DISPATCH_URL ?? "").trim()) {
+    const pedido = op.solo.length
+      ? `--solo ${op.solo.join(",")}`
+      : op.desde
+        ? `--desde ${op.desde}`
+        : "--solo bsuid";
+    console.error("Falta BRAIN_DISPATCH_URL.\n");
+    console.error("Arranca la app en la configuración E2E y corre los grupos con:\n");
+    console.error(`  pnpm e2e:arranque ${pedido}\n`);
+    console.error("(desde la raíz del repositorio; levanta la app con el cerebro falso en :3261 y los mocks de WhatsApp y del LLM)");
+    process.exit(1);
+  }
+
   await prepararBase();
   try {
     for (const g of grupos) {
@@ -1617,7 +1651,7 @@ async function respuestasDeBotonChecks() {
             m.aiGenerated === true &&
             (m.text ?? "").includes("Sí, me interesa")
         ),
-      20000
+      60000
     );
     ok(
       "y le llega al cerebro como cualquier texto (contestó pensando por /api/bot/llm)",
@@ -3712,4 +3746,3 @@ async function r11BotChecks() {
    *    que se comprueba arriba (us-bot-api: contexto conversacional).
    */
 }
-

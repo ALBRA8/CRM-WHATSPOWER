@@ -43,6 +43,7 @@ import type { ProviderChatMessage, ProviderToolCall } from "../../albra_seed/pro
 
 import type { ConversationTurnReceived } from "./contracts.ts";
 import { SUPERSEDED_NOOP_CODES } from "./contracts.ts";
+import { crm_timeout_ms } from "./timeouts.ts";
 import {
   CrmBotClient,
   MAX_TOOL_ITERATIONS,
@@ -124,7 +125,7 @@ export class TurnExecutor {
   constructor(runtime: Runtime, opts?: TurnExecutorOptions) {
     this.runtime = runtime;
     this.bot_api = opts?.bot_api ?? null;
-    this.client = this.bot_api ? new CrmBotClient(this.bot_api) : null;
+    this.client = this.bot_api ? new CrmBotClient(this.bot_api, runtime.logger) : null;
     this.max_attempts = Math.max(1, opts?.max_attempts ?? 3);
     this.backoff_ms = opts?.backoff_ms ?? 150;
   }
@@ -200,6 +201,44 @@ export class TurnExecutor {
       delivery,
       memory_record_id: record.id,
     };
+  }
+
+  /**
+   * 2026-12-14 — Qué pasa cuando un turno se ABORTA (proveedor LLM caído,
+   * timeout, error inesperado): la conversación pasa a una persona con el
+   * motivo `error` del catálogo del CRM. El cliente NO recibe un mensaje
+   * inventado por el runtime; la bandeja saca la conversación de la IA y la
+   * deja «para humano», igual que hace el despacho del CRM cuando el cerebro
+   * no contesta. Idempotente en el CRM (solo escribe en la transición).
+   */
+  async handoff_por_fallo(
+    event: ConversationTurnReceived,
+    error: unknown,
+  ): Promise<{ ok: boolean; detail: string | null }> {
+    if (!this.client) return { ok: false, detail: "sin_bot_api" };
+    const org_id = event.organization.id;
+    const conversation_id = event.conversation.id;
+    try {
+      const outcome = await this.client.escalar_humano(org_id, conversation_id, "error");
+      this.runtime.logger.warn("crm.turn_abort_handoff", {
+        event_id: event.event_id,
+        conversation_id,
+        org_id,
+        ok: outcome.ok,
+        reason: "error",
+        detail: outcome.ok ? null : outcome.error,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return { ok: outcome.ok, detail: outcome.ok ? null : outcome.error };
+    } catch (e) {
+      this.runtime.logger.error("crm.turn_abort_handoff_failed", {
+        event_id: event.event_id,
+        conversation_id,
+        org_id,
+        error: e instanceof Error ? e.message : String(e),
+      });
+      return { ok: false, detail: e instanceof Error ? e.message : String(e) };
+    }
   }
 
   /** Cuerpo del turno bajo la traza: RECEIVE -> HYDRATE -> REASON -> RESPOND. */
@@ -412,11 +451,12 @@ export class TurnExecutor {
       dispatchId: event.event_id,
       dropIfSuperseded: true,
     });
-    const timeout_ms = this.bot_api.timeout_ms ?? 10_000;
+    const timeout_ms = crm_timeout_ms(this.bot_api.timeout_ms);
     let last_error = "unknown_error";
 
     for (let attempt = 1; attempt <= this.max_attempts; attempt++) {
       const controller = new AbortController();
+      const iniciado = Date.now();
       const timer = setTimeout(() => controller.abort(), timeout_ms);
       try {
         const response = await fetch(url, {
@@ -485,6 +525,17 @@ export class TurnExecutor {
           error instanceof Error && error.name === "AbortError"
             ? "bot_api_timeout"
             : `bot_api_network_error: ${error instanceof Error ? error.message : String(error)}`;
+        // 2026-12-14 — El intento abortado deja rastro con URL, número de
+        // intento y ms transcurridos (antes solo se veía «bot_api_timeout»).
+        if ((error as { name?: string } | null)?.name === "AbortError") {
+          this.runtime.logger.warn("crm.delivery_abort", {
+            url,
+            attempt,
+            max_attempts: this.max_attempts,
+            elapsed_ms: Date.now() - iniciado,
+            timeout_ms,
+          });
+        }
         // reintenta
       } finally {
         clearTimeout(timer);
