@@ -178,5 +178,34 @@ describe("turno abortado: traspaso a humano, sin mensaje inventado", () => {
 
     // El rastro: el turno falló y el handoff se registró.
     expect(h.warns().some((w) => w.event === "crm.turn_abort_handoff" && w.fields["ok"] === true)).toBe(true);
+    // 2026-12-15 — Antes de traspasar se reintentó UNA vez (el 500 es transitorio):
+    // 2 llamadas al LLM, 1 reintento registrado, y ninguna entrega al cliente.
+    const llm = h.fake.requests.filter(
+      (r) => r.method === "POST" && r.path === "/api/bot/llm/chat/completions"
+    );
+    expect(llm.length).toBe(2);
+    expect(h.warns().filter((w) => w.event === "crm.turn_retry")).toHaveLength(1);
+  });
+
+  it("un error transitorio que se arregla en el reintento NO traspasa", async () => {
+    const h = await make_harness();
+    creados.push(h.stop);
+    h.fake.set_llm_fail_veces(1); // solo falla la primera llamada al proxy LLM
+
+    const ev = make_event();
+    const ack = await h.dispatch(ev);
+    expect(ack.status).toBe(200);
+    await h.bridge.pending_work();
+
+    const llm = h.fake.requests.filter(
+      (r) => r.method === "POST" && r.path === "/api/bot/llm/chat/completions"
+    );
+    expect(llm.length).toBe(2); // falla + reintento
+    expect(h.warns().filter((w) => w.event === "crm.turn_retry")).toHaveLength(1);
+    // El reintento salió bien: respuesta entregada y SIN traspaso.
+    expect(delivered_messages(h.fake)).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(h.fake.requests.some((r) => r.method === "POST" && r.path === "/api/bot/handoff")).toBe(false);
+    expect(h.warns().some((w) => w.event === "crm.turn_abort_handoff")).toBe(false);
   });
 });

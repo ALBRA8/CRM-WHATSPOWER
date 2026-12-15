@@ -29,6 +29,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import postgres from "postgres";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const WEB = path.resolve(AQUI, "..");
@@ -67,6 +68,28 @@ function leerEnv(ruta) {
   return out;
 }
 
+/** Nombre de la base a partir de DATABASE_URL (URL o cadena suelta). */
+function nombreBaseDe(url) {
+  try {
+    return decodeURIComponent(new URL(url).pathname.replace(/^\/+/, "").split("/")[0] ?? "");
+  } catch {
+    const m = String(url).match(/\/([^/?#]+)(?:\?|#|$)/);
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+}
+
+/** Misma URL (credenciales, host, puerto, parámetros) con OTRO nombre de base. */
+function derivarUrl(baseUrl, nombre) {
+  const u = new URL(baseUrl);
+  u.pathname = "/" + nombre;
+  return u.toString();
+}
+
+/** Igual que la guarda del smoke: la BD tiene que terminar en _test o _dev. */
+function esBaseDePrueba(nombre) {
+  return /(?:_test|_dev)$/i.test(String(nombre ?? "").trim());
+}
+
 function alBajarApp(app) {
   if (!app || app.exitCode !== null) return;
   if (process.platform === "win32") {
@@ -85,6 +108,72 @@ async function hayAlgoEnPuerto() {
   }
 }
 
+/**
+ * 2026-12-15 — Calentamiento de rutas: en `next dev` la primera visita a una
+ * ruta la compila, y en una máquina cargada eso pasa de los 20-25 s que
+ * esperan algunos checks del selftest (fr022, botones…). Se paga UNA vez aquí,
+ * antes de correr el guion, igual que hace el smoke. Las peticiones van sin
+ * sesión y con datos de relleno: responden 4xx y no dejan rastro.
+ */
+const RUTAS_CALIENTES = [
+  ["GET", "/"],
+  ["GET", "/api/health"],
+  ["GET", "/api/bot/profile"],
+  ["GET", "/api/bot/context?conversationId=calentar"],
+  ["GET", "/api/bot/lock?contacto=calentar"],
+  ["GET", "/api/bot/consentimiento?contacto=calentar&channel=whatsapp"],
+  ["PUT", "/api/bot/ficha", { conversationId: "calentar", ficha: {} }],
+  ["POST", "/api/bot/stage", { conversationId: "calentar", stage: "calentar" }],
+  ["POST", "/api/bot/handoff", { conversationId: "calentar", reason: "cliente" }],
+  ["POST", "/api/bot/messages", { conversationId: "calentar", text: "calentar" }],
+  ["POST", "/api/bot/typing", { conversationId: "calentar" }],
+  ["POST", "/api/bot/reset", { conversationId: "calentar" }],
+  ["POST", "/api/bot/llm/chat/completions", { model: "calentar", messages: [{ role: "user", content: "calentar" }] }],
+  ["GET", "/api/bot/availability?date=2026-01-01"],
+  ["GET", "/api/bot/media/calentar"],
+  ["GET", "/api/conversations"],
+  ["GET", "/api/contacts"],
+  ["GET", "/api/pipeline/stages"],
+  ["GET", "/api/agent/profile"],
+  ["GET", "/api/agent/brain-status"],
+  ["GET", "/api/kb"],
+  ["GET", "/api/settings/whatsapp"],
+  ["GET", "/api/settings/zoom"],
+  ["GET", "/api/onboarding/status"],
+  ["GET", "/api/calendar/settings"],
+  ["GET", "/api/calendar/availability"],
+  ["GET", "/api/bookings"],
+  ["GET", "/api/settings/capi"],
+  ["GET", "/api/settings/capi/events"],
+  ["GET", "/api/dev/wa-mock/outbox"],
+  ["GET", "/api/dev/zoom-mock/_state"],
+  ["POST", "/api/dev/zoom-mock/_reset"],
+  ["POST", "/api/dev/wa-mock/inbound", { phoneNumberId: "calentar", from: "5215500000000", text: "calentar" }],
+  ["POST", "/api/bot/bookings", { conversationId: "calentar", slot: "calentar" }],
+];
+
+async function calentar(base, env) {
+  const t0 = Date.now();
+  const cabeceras = {
+    "content-type": "application/json",
+    ...(env.BOT_API_KEY ? { "x-api-key": env.BOT_API_KEY } : {}),
+  };
+  for (const [metodo, ruta, cuerpo] of RUTAS_CALIENTES) {
+    try {
+      const r = await fetch(`${base}${ruta}`, {
+        method: metodo,
+        headers: cabeceras,
+        ...(cuerpo !== undefined ? { body: JSON.stringify(cuerpo) } : {}),
+        signal: AbortSignal.timeout(180_000),
+      });
+      await r.arrayBuffer().catch(() => {});
+    } catch {
+      /* una ruta que no compile no detiene el arranque */
+    }
+  }
+  return Date.now() - t0;
+}
+
 async function main() {
   if (args.includes("--ayuda") || args.includes("--help") || args.includes("-h")) {
     console.log(USO);
@@ -101,14 +190,24 @@ async function main() {
 
   if (!existsSync(ENV_E2E)) {
     const base = readFileSync(ENV_BASE, "utf8").trimEnd();
-    const plantilla = readFileSync(PLANTILLA, "utf8");
+    const plantillaOriginal = readFileSync(PLANTILLA, "utf8");
+    const envBase = leerEnv(ENV_BASE);
+    const envPlantilla = leerEnv(PLANTILLA);
+    // La plantilla apunta a una base PROPIA (whatspower_e2e_test): la URL se
+    // deriva de DATABASE_URL de .env cambiando solo el nombre de la base.
+    const nombreBase = envPlantilla.DATABASE_URL ? nombreBaseDe(envPlantilla.DATABASE_URL) ?? "whatspower_e2e_test" : "whatspower_e2e_test";
+    let urlBase = envPlantilla.DATABASE_URL ?? null;
+    if (envBase.DATABASE_URL) urlBase = derivarUrl(envBase.DATABASE_URL, nombreBase);
+    const plantilla = urlBase
+      ? plantillaOriginal.replace(/^DATABASE_URL=.*$/m, `DATABASE_URL=${urlBase}`)
+      : plantillaOriginal;
     writeFileSync(
       ENV_E2E,
       `# Generado por pnpm e2e:arranque — .env (secretos) + .env.e2e-036.example (overrides)\n` +
         `# gitignored; se puede editar.\n${base}\n\n# ---- overrides e2e ----\n${plantilla}\n`,
       "utf8"
     );
-    console.log("[e2e] .env.e2e-036 creado (copia de .env + overrides de la plantilla; la plantilla no trae secretos)");
+    console.log(`[e2e] .env.e2e-036 creado (copia de .env + overrides de la plantilla; la plantilla no trae secretos) · base derivada: ${nombreBase}`);
   } else {
     console.log("[e2e] uso el .env.e2e-036 existente");
   }
@@ -117,6 +216,20 @@ async function main() {
   env.APP_BASE_URL = env.APP_BASE_URL || `http://localhost:${PUERTO}`;
   env.NEXT_TELEMETRY_DISABLED = "1";
   env.NODE_ENV = "development";
+
+  // Guarda (como la del smoke): el selftest escribe y restaura datos, así que
+  // solo corre contra una BD que termine en _test o _dev — salvo que se pase
+  // --instancia-de-prueba a sabiendas.
+  const nombreBd = nombreBaseDe(env.DATABASE_URL);
+  const banderaExplicita = args.includes("--instancia-de-prueba");
+  if (!esBaseDePrueba(nombreBd) && !banderaExplicita) {
+    console.error(
+      `[e2e] la BD «${nombreBd ?? "¿?"}» de .env.e2e-036 no termina en _test ni _dev: el selftest escribe y restaura datos.\n` +
+        `[e2e] usa una base propia (por ejemplo whatspower_e2e_test: borra .env.e2e-036 para regenerarlo) ` +
+        `o pasa --instancia-de-prueba a sabiendas.`
+    );
+    return 1;
+  }
 
   // --lista / --ayuda no necesitan la app: el selftest los atiende sin hablar
   // con el servidor.
@@ -131,6 +244,38 @@ async function main() {
         `Páralo antes: pnpm ecosistema:stop — o usa otro puerto: E2E_PUERTO=3100 pnpm e2e:arranque …`
     );
     return 1;
+  }
+
+  // Crea la base derivada si falta y aplica las migraciones (la primera vez).
+  if (nombreBd) {
+    try {
+      const admin = postgres(derivarUrl(env.DATABASE_URL, "postgres"), { max: 1, onnotice: () => {} });
+      const fila = await admin`SELECT 1 FROM pg_database WHERE datname = ${nombreBd}`;
+      let creada = false;
+      if (fila.length === 0) {
+        await admin.unsafe(`CREATE DATABASE "${nombreBd.replace(/"/g, '""')}"`);
+        creada = true;
+        console.log(`[e2e] base «${nombreBd}» creada`);
+      }
+      await admin.end();
+      const migrar = spawnSync(
+        process.execPath,
+        [path.join(WEB, "scripts", "migrate.mjs")],
+        {
+          cwd: WEB,
+          env: { ...env, MIGRATIONS_DIR: path.join(WEB, "drizzle") },
+          encoding: "utf8",
+        }
+      );
+      if (migrar.status !== 0) {
+        console.error(`[e2e] migrate.mjs falló (código ${migrar.status}):\n${(migrar.stderr || migrar.stdout || "").trim()}`);
+        return 1;
+      }
+      console.log(`[e2e] migraciones al día en «${nombreBd}»${creada ? " (base nueva)" : ""}`);
+    } catch (err) {
+      console.error(`[e2e] no se pudo preparar la base «${nombreBd}»: ${err instanceof Error ? err.message : String(err)}`);
+      return 1;
+    }
   }
 
   const nextBin = path.join(WEB, "node_modules", "next", "dist", "bin", "next");
@@ -168,7 +313,9 @@ async function main() {
       await new Promise((r) => setTimeout(r, 1500));
     }
     if (!lista) throw new Error("la app no respondió /api/health en 300 s");
-    console.log("[e2e] app lista; corro el selftest");
+    console.log("[e2e] calentando rutas (la primera visita en dev compila)…");
+    const msCalientes = await calentar(`http://127.0.0.1:${PUERTO}`, env);
+    console.log(`[e2e] rutas calientes en ${msCalientes} ms; corro el selftest`);
 
     const selftest = spawn(process.execPath, ["scripts/e2e-selftest.mjs", ...args], { cwd: WEB, env, stdio: "inherit" });
     const codigo = await new Promise((res) => selftest.on("exit", (c, senal) => res(c ?? (senal ? 1 : 0))));

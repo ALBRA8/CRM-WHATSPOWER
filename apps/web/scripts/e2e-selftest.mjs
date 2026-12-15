@@ -1093,7 +1093,10 @@ async function fr022Grupo() {
     await decir("quiero hablar con un humano", 1);
     // Lo que se espera es el TRASPASO; cuánto tarde la ventana de agrupado no
     // es asunto del check.
-    await hasta(async () => Boolean((await convDe())?.handoffAt), 25000);
+    // 2026-12-15 — 25 s no alcanzaban en dev cuando /api/bot/handoff compila en
+    // la primera visita (medido: 24,4 s la sola petición) y el acuse ya había
+    // salido; el traspaso es lo que se verifica, no cuánto tarda el servidor.
+    await hasta(async () => Boolean((await convDe())?.handoffAt), 60000);
     const conv = await convDe();
     ok(
       "el cerebro traspasa con el motivo `cliente`",
@@ -1102,7 +1105,7 @@ async function fr022Grupo() {
     );
 
     if (conv) {
-      await hasta(async () => (await salientesDe(conv.id)).length > 0, 5000);
+      await hasta(async () => (await salientesDe(conv.id)).length > 0, 20000);
       const salientes = await salientesDe(conv.id);
       ok(
         "el cliente recibe el acuse antes del traspaso (no silencio)",
@@ -1360,7 +1363,19 @@ async function coexistenceGrupo() {
       waMessageId: "wamid.e2e.008.in.img",
     }),
   });
-  await sleep(1600); // ingesta + descarga in-process del binario
+  // 2026-12-15 — era un sleep fijo de 1,6 s; con la máquina cargada la descarga
+  // in-process del binario todavía estaba pendiente y el check fallaba por
+  // TIMING, no por producto. Se espera a que la descarga termine (o se agota).
+  await hasta(
+    async () => {
+      const msgs = (await api(`/api/conversations/${conv008.id}/messages`)).json?.messages ?? [];
+      return msgs.some(
+        (m) => m.media?.caption === "foto de mi negocio" && m.media?.fetchStatus === "available"
+      );
+    },
+    30000,
+    500
+  );
   const msgs6 = (await api(`/api/conversations/${conv008.id}/messages`)).json?.messages ?? [];
   const inImg = msgs6.find((m) => m.media?.caption === "foto de mi negocio");
   ok(
@@ -1636,7 +1651,7 @@ async function respuestasDeBotonChecks() {
             m.aiGenerated === true &&
             (m.text ?? "").includes("Sí, me interesa")
         ),
-      20000
+      60000
     );
     ok(
       "y le llega al cerebro como cualquier texto (contestó pensando por /api/bot/llm)",

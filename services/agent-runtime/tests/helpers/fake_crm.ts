@@ -41,6 +41,8 @@ export interface FakeCrmOptions {
   llm_null?: boolean;
   /** El proxy LLM responde 500 (turno que se aborta a mitad de camino). */
   llm_fail?: boolean;
+  /** Las PRIMERAS N llamadas al proxy LLM responden 500 y luego ya va bien. */
+  llm_fail_veces?: number;
 }
 
 export function fake_profile(opts?: FakeCrmOptions): Record<string, unknown> {
@@ -89,6 +91,7 @@ export async function start_fake_crm(opts: FakeCrmOptions = {}): Promise<{
   base_url: string;
   requests: FakeCrmRequest[];
   set_llm_fail: (falla: boolean) => void;
+  set_llm_fail_veces: (veces: number) => void;
   set_llm_script: (script: LlmScriptedResponse[]) => void;
   set_profile: (profile: Record<string, unknown>) => void;
   set_context: (context: Record<string, unknown>) => void;
@@ -101,6 +104,7 @@ export async function start_fake_crm(opts: FakeCrmOptions = {}): Promise<{
   let context_payload: Record<string, unknown> | null = null;
   let delivery_mode: DeliveryMode = opts.delivery_mode ?? "ok";
   let llm_fail = opts.llm_fail ?? false;
+  let llm_fail_veces = opts.llm_fail_veces ?? 0;
 
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -141,7 +145,8 @@ export async function start_fake_crm(opts: FakeCrmOptions = {}): Promise<{
         return;
       }
       if (req.method === "POST" && path === "/api/bot/llm/chat/completions") {
-        if (llm_fail) {
+        if (llm_fail || llm_fail_veces > 0) {
+          if (llm_fail_veces > 0) llm_fail_veces -= 1;
           res.writeHead(500, { "content-type": "application/json" });
           res.end(JSON.stringify({ error: { message: "proveedor caído (fake)" } }));
           return;
@@ -193,6 +198,9 @@ export async function start_fake_crm(opts: FakeCrmOptions = {}): Promise<{
     requests,
     set_llm_fail: (falla: boolean) => {
       llm_fail = falla;
+    },
+    set_llm_fail_veces: (veces: number) => {
+      llm_fail_veces = veces;
     },
     set_llm_script: (script: LlmScriptedResponse[]) => {
       llm_script = [...script];
