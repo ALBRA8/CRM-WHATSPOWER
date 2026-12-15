@@ -642,6 +642,13 @@ export function register_crm_dispatch_route(
           org_id,
           error: error instanceof Error ? error.message : String(error),
         });
+        // 2026-12-14 — Política del turno abortado: traspaso a humano con motivo
+        // `error` (el cliente no recibe un mensaje inventado). Se sigue con el
+        // mismo bookkeeping que el turno para que pending_work() lo espere.
+        const handoff_promise = executor
+          .handoff_por_fallo(event, error)
+          .finally(() => work.delete(handoff_promise));
+        work.add(handoff_promise);
         return null;
       })
       .finally(() => work.delete(turn_promise));

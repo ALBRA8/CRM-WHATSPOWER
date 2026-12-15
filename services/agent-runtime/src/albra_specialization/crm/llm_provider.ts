@@ -22,6 +22,7 @@ import { ProviderRouter } from "../../albra_seed/providers/router.ts";
 import { SeedError } from "../../albra_seed/core/errors.ts";
 import type { Runtime } from "../../albra_seed/runtime/runtime.ts";
 import type { BotApiConfig } from "./turn_executor.ts";
+import { llm_timeout_ms, type AbortLogger } from "./timeouts.ts";
 
 interface ChatCompletionWire {
   choices?: {
@@ -53,7 +54,7 @@ function to_wire_message(m: ProviderChatMessage): Record<string, unknown> {
 export function register_crm_provider_router(runtime: Runtime, bot_api: BotApiConfig | null): void {
   if (!bot_api) return;
   const router = new ProviderRouter();
-  router.registry.register(new CrmLlmProvider(bot_api));
+  router.registry.register(new CrmLlmProvider(bot_api, runtime.logger));
   runtime.register("provider_router", router);
 }
 
@@ -64,14 +65,16 @@ export class CrmLlmProvider extends BaseLLMProvider {
   readonly bot_api: BotApiConfig;
   /** Mock de la semilla: sólo para llamadas SIN model (probes de birth). */
   private readonly probe_fallback: MockProvider;
+  private readonly log: AbortLogger | null;
 
-  constructor(bot_api: BotApiConfig) {
+  constructor(bot_api: BotApiConfig, log?: AbortLogger | null) {
     super();
     if (!bot_api.base_url || !bot_api.api_key) {
       throw new SeedError("config_invalid", "CrmLlmProvider exige ALBRA_CRM_BOT_API_URL y ALBRA_CRM_BOT_API_KEY");
     }
     this.bot_api = bot_api;
     this.probe_fallback = new MockProvider();
+    this.log = log ?? null;
   }
 
   async health(): Promise<boolean> {
@@ -91,7 +94,10 @@ export class CrmLlmProvider extends BaseLLMProvider {
     }
     const org_id = typeof req.metadata?.["org_id"] === "string" ? (req.metadata["org_id"] as string) : null;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.bot_api.timeout_ms ?? 60_000);
+    const url = new URL("/api/bot/llm/chat/completions", this.bot_api.base_url);
+    const timeout_ms = llm_timeout_ms(this.bot_api.timeout_ms);
+    const iniciado = Date.now();
+    const timer = setTimeout(() => controller.abort(), timeout_ms);
     try {
       const body: Record<string, unknown> = {
         model,
@@ -103,7 +109,7 @@ export class CrmLlmProvider extends BaseLLMProvider {
         body["tools"] = req.tools;
         body["tool_choice"] = req.tool_choice ?? "auto";
       }
-      const response = await fetch(new URL("/api/bot/llm/chat/completions", this.bot_api.base_url), {
+      const response = await fetch(url, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -132,6 +138,17 @@ export class CrmLlmProvider extends BaseLLMProvider {
         tool_calls,
       };
     } catch (error) {
+      // 2026-12-14 — Un aborto deja rastro con URL y ms transcurridos.
+      if ((error as { name?: string } | null)?.name === "AbortError") {
+        this.log?.warn("crm.llm_abort", {
+          url: url.toString(),
+          attempt: 1,
+          elapsed_ms: Date.now() - iniciado,
+          timeout_ms,
+          model,
+          org_id,
+        });
+      }
       if (error instanceof SeedError) throw error;
       throw new SeedError("provider_network_error", "fallo de red con el proxy LLM del CRM", {
         cause: error instanceof Error ? error.message : String(error),

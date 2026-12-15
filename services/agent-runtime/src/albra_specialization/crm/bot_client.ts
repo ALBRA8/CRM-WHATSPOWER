@@ -20,6 +20,7 @@
 
 import type { ProviderToolSpec } from "../../albra_seed/providers/base.ts";
 import type { BotApiConfig } from "./turn_executor.ts";
+import { crm_timeout_ms, type AbortLogger } from "./timeouts.ts";
 
 /** Perfil publicado por GET /api/bot/profile (serializeBotProfile del CRM). */
 export interface CrmProfile {
@@ -90,12 +91,14 @@ export type ToolOutcome = { ok: true; data: unknown } | { ok: false; error: stri
 export class CrmBotClient {
   readonly bot_api: BotApiConfig;
   private profiles = new Map<string, CachedProfile>();
+  private readonly log: AbortLogger | null;
 
-  constructor(bot_api: BotApiConfig) {
+  constructor(bot_api: BotApiConfig, log?: AbortLogger | null) {
     if (!bot_api.base_url || !bot_api.api_key) {
       throw new Error("CrmBotClient exige ALBRA_CRM_BOT_API_URL y ALBRA_CRM_BOT_API_KEY");
     }
     this.bot_api = bot_api;
+    this.log = log ?? null;
   }
 
   get bot_configured(): boolean {
@@ -114,9 +117,12 @@ export class CrmBotClient {
     body?: unknown,
   ): Promise<{ status: number; json: unknown }> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.bot_api.timeout_ms ?? 10_000);
+    const url = new URL(path, this.bot_api.base_url);
+    const timeout_ms = crm_timeout_ms(this.bot_api.timeout_ms);
+    const iniciado = Date.now();
+    const timer = setTimeout(() => controller.abort(), timeout_ms);
     try {
-      const response = await fetch(new URL(path, this.bot_api.base_url), {
+      const response = await fetch(url, {
         method,
         headers: {
           "content-type": "application/json",
@@ -134,6 +140,20 @@ export class CrmBotClient {
         json = { raw: text.slice(0, 200) };
       }
       return { status: response.status, json };
+    } catch (error) {
+      // 2026-12-14 — Un aborto deja rastro: antes solo se veía «This operation
+      // was aborted» sin URL ni tiempo. Se registra la URL, el intento (este
+      // cliente no reintenta: siempre 1) y los ms transcurridos.
+      if ((error as { name?: string } | null)?.name === "AbortError") {
+        this.log?.warn("crm.bot_client_abort", {
+          url: url.toString(),
+          method,
+          attempt: 1,
+          elapsed_ms: Date.now() - iniciado,
+          timeout_ms,
+        });
+      }
+      throw error;
     } finally {
       clearTimeout(timer);
     }

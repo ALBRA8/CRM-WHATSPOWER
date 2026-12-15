@@ -1021,6 +1021,16 @@ async function main() {
         ALBRA_CRM_BOT_API_KEY: envCrm.BOT_API_KEY ?? '',
         ALBRA_LOG_LEVEL: 'info',
         ALBRA_MEMORY_DB: path.join(DIR_LOGS, 'agent-runtime-memory.sqlite3'),
+        // 2026-12-14 — En --dev la primera llamada a una ruta del CRM compila y
+        // puede pasar de los 10 s por defecto; el turno se abortaba sin decir
+        // dónde. Se dan márgenes holgados SOLO en dev; en producción se
+        // conservan los defaults (10 s CRM, 60 s LLM).
+        ...(ES_DEV
+          ? {
+              AGENT_CRM_TIMEOUT_MS: envCrm.AGENT_CRM_TIMEOUT_MS ?? process.env.AGENT_CRM_TIMEOUT_MS ?? '30000',
+              AGENT_LLM_TIMEOUT_MS: envCrm.AGENT_LLM_TIMEOUT_MS ?? process.env.AGENT_LLM_TIMEOUT_MS ?? '120000',
+            }
+          : {}),
       }
     ))
   }

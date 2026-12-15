@@ -39,6 +39,8 @@ export interface FakeCrmOptions {
   contact_ai_paused?: boolean;
   /** llm: null en el perfil (instancia sin llave de IA). */
   llm_null?: boolean;
+  /** El proxy LLM responde 500 (turno que se aborta a mitad de camino). */
+  llm_fail?: boolean;
 }
 
 export function fake_profile(opts?: FakeCrmOptions): Record<string, unknown> {
@@ -86,6 +88,7 @@ export function fake_context(conversation_id: string, opts?: FakeCrmOptions): Re
 export async function start_fake_crm(opts: FakeCrmOptions = {}): Promise<{
   base_url: string;
   requests: FakeCrmRequest[];
+  set_llm_fail: (falla: boolean) => void;
   set_llm_script: (script: LlmScriptedResponse[]) => void;
   set_profile: (profile: Record<string, unknown>) => void;
   set_context: (context: Record<string, unknown>) => void;
@@ -97,6 +100,7 @@ export async function start_fake_crm(opts: FakeCrmOptions = {}): Promise<{
   let profile_payload: Record<string, unknown> = fake_profile(opts);
   let context_payload: Record<string, unknown> | null = null;
   let delivery_mode: DeliveryMode = opts.delivery_mode ?? "ok";
+  let llm_fail = opts.llm_fail ?? false;
 
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -137,6 +141,11 @@ export async function start_fake_crm(opts: FakeCrmOptions = {}): Promise<{
         return;
       }
       if (req.method === "POST" && path === "/api/bot/llm/chat/completions") {
+        if (llm_fail) {
+          res.writeHead(500, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: { message: "proveedor caído (fake)" } }));
+          return;
+        }
         const scripted = llm_script.shift();
         const message = scripted ?? { content: "Listo, te paso con un asesor si lo necesitas." };
         res.writeHead(200, { "content-type": "application/json" });
@@ -182,6 +191,9 @@ export async function start_fake_crm(opts: FakeCrmOptions = {}): Promise<{
   return {
     base_url: `http://127.0.0.1:${port}`,
     requests,
+    set_llm_fail: (falla: boolean) => {
+      llm_fail = falla;
+    },
     set_llm_script: (script: LlmScriptedResponse[]) => {
       llm_script = [...script];
     },
