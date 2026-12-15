@@ -3,7 +3,12 @@
 **Proyecto:** Construcción del nuevo CRM SaaS multi-tenant
 **Fase:** 2 — Inventario funcional y matriz de paridad de VOCERO
 **Fecha:** 2026-11-27
-**Fuente:** `vocero-crm` v2.12.2 (commits auditados: base `aa90a81` · 2.12.1 `538df5c` portada (renombrado aplicado por paridad con el upstream; sin defecto reproducible en este grafo) · 2.12.2 `992ccd3`, fix `2d7de74`, portado por PR #17 — registro de ambas al final, «Sincronización con el upstream VOCERO»), verificado por lectura directa de `src/`, `drizzle/`, `specs/`, `docs/` y `tests/`.
+**Fuente:** `vocero-crm` v2.14.1 (commits auditados: base `aa90a81` · 2.12.1 `538df5c` · 2.12.2 `992ccd3` · 2.13.0 `84467fd` / `c993753` · 2.14.0 `b88f033` / `459bd70` · 2.14.1 `5276e25` / `1186a24` + `245d562`), verificado por lectura directa de `src/`, `drizzle/`, `specs/`, `docs/` y `tests/`.
+
+> **Sincronización VOCERO 2.13.0–2.14.1 (2026-12-15):** portadas las specs `081`, `082` y `083` (se omite Ruta C Hostinger `4dce1f3` por arquitectura propia de 5 servicios):
+> - `081` (`c993753`): tabla `meta_app_settings` (migración `0039`), cifrado AES-256-GCM del App Secret, configuración por organización desde Ajustes → WhatsApp (`PUT/DELETE /api/settings/whatsapp/embedded/app`) con respaldo en variables de entorno.
+> - `082` (`459bd70`): coexistencia en «Conectar con Meta» (`featureType: "whatsapp_business_app_onboarding"`, `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING` sin `/register` ni PIN, `debug_token` / `is_on_biz_app`, columna `meta_credentials.coexistence` en `0039`, `account_update` `PARTNER_REMOVED`/`ACCOUNT_OFFBOARDED` en `account-events.ts`).
+> - `083` (`1186a24` + `245d562`): Embedded Signup fuerza la toma del webhook (`forzar: true`) informando `recuperadoDe` (solo host), e ignora overrides de otras apps de Meta en `wabaOverride`.
 
 > **Sincronización VOCERO 2.12.2 (2026-12-05):** portado el fix `2d7de74`
 > «OAuth acepta `client_id` por URL (Client ID Metadata Document)» — p. ej.

@@ -193,7 +193,9 @@ const GRAFO_CONGELADO: Record<string, number> = {
   // la dirección YA documentada (channels->conversations) con un importador más.
   // 081 — Telegram añade el suyo (channels/telegram/ingest.ts reutiliza
   // identity/partes/remote-media): misma dirección permitida, un importador más.
-  "channels->conversations": 11,
+  // 082 (VOCERO 2.14) — account-events.ts importa type WebhookValue de
+  // conversations/inbox/webhook para procesar account_update.
+  "channels->conversations": 12,
   // 080 — la ingesta QR normaliza el anuncio de origen con attribution (016),
   // como ya lo hace la ingesta oficial de WhatsApp. Nueva arista consciente.
   "channels->attribution": 1,
@@ -383,6 +385,8 @@ describe("fronteras: contratos versionados respetados", () => {
     // POST /api/webhooks/telegram/[token], GET/PUT/DELETE /api/settings/telegram
     // y el mock de la Bot API para el e2e (api/dev/telegram-mock/bot/[token]/[method]
     // + api/dev/telegram-mock/outbox, 404 mudo sin WA_MOCK_ENABLED).
-    expect(contar(join(WEB_ROOT, "src", "app", "api"))).toBe(161);
+    // 161 → 162 (081 VOCERO 2.13 — App de Meta desde Ajustes):
+    // PUT/DELETE /api/settings/whatsapp/embedded/app.
+    expect(contar(join(WEB_ROOT, "src", "app", "api"))).toBe(162);
   });
 });

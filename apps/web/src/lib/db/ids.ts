@@ -61,6 +61,8 @@ const prefixes = {
   contactConsent: "ccons",
   contactSuppression: "csup",
   conversationLock: "clock",
+  // 081 (VOCERO 2.13) — la app de Meta de «Conectar con Meta», guardada en Ajustes
+  metaApp: "mapp",
 } as const;
 
 export type IdKind = keyof typeof prefixes;
