@@ -1011,7 +1011,9 @@ async function botApiGrupo() {
     JSON.stringify(rst.json)
   );
   await sleep(400);
-  convs = (await api("/api/conversations")).json?.conversations ?? [];
+  // 2026-12-14 — `convs` era una variable del grupo bsuid; este grupo se basta
+  // a sí mismo (su propia lectura).
+  const convs = (await api("/api/conversations")).json?.conversations ?? [];
   const afterReset = convs.find((c) => c.id === convId);
   ok(
     "reset reactiva la IA (sale del handoff)",
