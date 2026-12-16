@@ -15,6 +15,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createHmac } from "node:crypto";
 import type { Runtime } from "../../src/albra_seed/runtime/runtime.ts";
+import type { MemoryManager } from "../../src/albra_seed/memory/manager.ts";
+import type { ProviderRouter } from "../../src/albra_seed/providers/router.ts";
 import { DevTokenAuthenticator } from "../../src/albra_seed/security/auth.ts";
 import { start_api_server } from "../../src/albra_seed/api/server.ts";
 import { register_crm_dispatch_route, type CrmBridge } from "../../src/albra_specialization/crm/bridge.ts";
@@ -207,5 +209,81 @@ describe("turno abortado: traspaso a humano, sin mensaje inventado", () => {
     await new Promise((r) => setTimeout(r, 150));
     expect(h.fake.requests.some((r) => r.method === "POST" && r.path === "/api/bot/handoff")).toBe(false);
     expect(h.warns().some((w) => w.event === "crm.turn_abort_handoff")).toBe(false);
+  });
+
+  it("(a) si falla después de entregar el mensaje, NO reintenta ni duplica la respuesta y traspasa con motivo `error`", async () => {
+    const h = await make_harness();
+    creados.push(h.stop);
+    const memory = h.runtime.get_component<MemoryManager>("memory");
+    const writeOrig = memory.write.bind(memory);
+    vi.spyOn(memory, "write").mockImplementation(async (entry) => {
+      if ((entry.metadata as Record<string, unknown> | undefined)?.["phase"] === "dispatch_result") {
+        throw new Error("timeout al persistir memoria");
+      }
+      return writeOrig(entry);
+    });
+
+    const ev = make_event();
+    const ack = await h.dispatch(ev);
+    expect(ack.status).toBe(200);
+    await h.bridge.pending_work();
+
+    let handoff: (typeof h.fake.requests)[number] | undefined;
+    const limite = Date.now() + 2_000;
+    while (Date.now() < limite) {
+      handoff = h.fake.requests.find((r) => r.method === "POST" && r.path === "/api/bot/handoff");
+      if (handoff) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(handoff).toBeDefined();
+    expect(handoff!.body).toMatchObject({ conversationId: ev.conversation.id, reason: "error" });
+    expect(h.warns().filter((w) => w.event === "crm.turn_retry")).toHaveLength(0);
+    expect(delivered_messages(h.fake)).toHaveLength(1);
+  });
+
+  it("(b) si falla después de ejecutar una herramienta con efecto, NO reintenta ni repite efectos y traspasa con motivo `error`", async () => {
+    const h = await make_harness();
+    creados.push(h.stop);
+    h.fake.set_llm_script([
+      {
+        content: "",
+        tool_calls: [
+          {
+            id: "tc_ficha_1",
+            type: "function",
+            function: {
+              name: "guardar_ficha",
+              arguments: JSON.stringify({ ficha: { nombre: "Camila" } }),
+            },
+          },
+        ],
+      },
+    ]);
+    const router = h.runtime.get_component<ProviderRouter>("provider_router");
+    const completeOrig = router.complete.bind(router);
+    let llmCalls = 0;
+    vi.spyOn(router, "complete").mockImplementation(async (req) => {
+      llmCalls += 1;
+      if (llmCalls === 1) return completeOrig(req);
+      throw new Error("timeout del proveedor LLM tras herramienta");
+    });
+
+    const ev = make_event();
+    const ack = await h.dispatch(ev);
+    expect(ack.status).toBe(200);
+    await h.bridge.pending_work();
+
+    let handoff: (typeof h.fake.requests)[number] | undefined;
+    const limite = Date.now() + 2_000;
+    while (Date.now() < limite) {
+      handoff = h.fake.requests.find((r) => r.method === "POST" && r.path === "/api/bot/handoff");
+      if (handoff) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(handoff).toBeDefined();
+    expect(handoff!.body).toMatchObject({ conversationId: ev.conversation.id, reason: "error" });
+    expect(h.warns().filter((w) => w.event === "crm.turn_retry")).toHaveLength(0);
+    expect(h.fake.requests.filter((r) => r.method === "PUT" && r.path === "/api/bot/ficha")).toHaveLength(1);
+    expect(delivered_messages(h.fake)).toHaveLength(0);
   });
 });

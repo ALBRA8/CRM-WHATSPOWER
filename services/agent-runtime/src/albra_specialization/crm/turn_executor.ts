@@ -86,6 +86,17 @@ export interface TurnExecutorOptions {
   backoff_ms?: number;
 }
 
+/**
+ * Efectos externos observables producidos durante un intento de turno.
+ * Si cualquiera es true, `bridge.ts` NO debe reintentar el turno aunque
+ * falle después (evita duplicar `/api/bot/messages` o repetir efectos de
+ * herramientas en el CRM).
+ */
+export interface TurnSideEffects {
+  delivered: boolean;
+  tool_effects: boolean;
+}
+
 const DELIVERY_PATH = "/api/bot/messages";
 
 function sleep(ms: number): Promise<void> {
@@ -153,10 +164,16 @@ export class TurnExecutor {
    * outcome en memoria org y auditoría. Lanza si el LOOP falla (la entrega
    * fallida se registra, no lanza).
    */
-  async execute_turn(event: ConversationTurnReceived, ctx: RunContext): Promise<TurnExecutionResult> {
+  async execute_turn(
+    event: ConversationTurnReceived,
+    ctx: RunContext,
+    effects?: TurnSideEffects,
+  ): Promise<TurnExecutionResult> {
     const agent = this.agent_for(ctx.org_id);
     const runner = this.runtime.get_component<ExecutionRunner>("execution_runner");
-    const response = await runner.run_external(agent, ctx, (trace) => this.run_turn_body(event, ctx, trace));
+    const response = await runner.run_external(agent, ctx, (trace) =>
+      this.run_turn_body(event, ctx, trace, effects),
+    );
     const delivery = (response.metadata["delivery"] as DeliveryOutcome | undefined) ?? delivery_noop("no_delivery");
 
     // Outcome en memoria ORG-SCOPED (T9) + auditoría — nunca fingimos entrega.
@@ -246,6 +263,7 @@ export class TurnExecutor {
     event: ConversationTurnReceived,
     ctx: RunContext,
     trace: ExecutionTrace,
+    effects?: TurnSideEffects,
   ): Promise<AgentResponse> {
     const respond = (content: string, delivery: DeliveryOutcome, extra?: Record<string, unknown>): AgentResponse => ({
       content,
@@ -282,12 +300,12 @@ export class TurnExecutor {
     const text = await trace.step(
       "REASON",
       { provider: "crm_proxy", model: hydrated.value.profile.llm?.model ?? null, max_iterations: MAX_TOOL_ITERATIONS },
-      () => this.run_tool_loop(event, ctx, hydrated.value),
+      () => this.run_tool_loop(event, ctx, hydrated.value, effects),
     );
 
     // ---- RESPOND: entrega por la API del bot ------------------------------
     const delivery = await trace.step("RESPOND", { chars: text.length }, () =>
-      this.deliver(text, event, ctx.correlation_id),
+      this.deliver(text, event, ctx.correlation_id, effects),
     );
     return respond(text, delivery);
   }
@@ -319,6 +337,7 @@ export class TurnExecutor {
     event: ConversationTurnReceived,
     ctx: RunContext,
     hydrated: HydratedTurn,
+    effects?: TurnSideEffects,
   ): Promise<string> {
     const router = this.runtime.get_component<ProviderRouter>("provider_router");
     const model = hydrated.profile.llm!.model;
@@ -347,7 +366,7 @@ export class TurnExecutor {
         ...(calls.length > 0 ? { tool_calls: calls } : {}),
       });
       for (const call of calls) {
-        const outcome = await this.execute_tool(call, event, ctx, hydrated);
+        const outcome = await this.execute_tool(call, event, ctx, hydrated, effects);
         messages.push({
           role: "tool",
           content: JSON.stringify(outcome),
@@ -371,6 +390,7 @@ export class TurnExecutor {
     event: ConversationTurnReceived,
     ctx: RunContext,
     hydrated: HydratedTurn,
+    effects?: TurnSideEffects,
   ): Promise<ToolOutcome> {
     const client = this.client!;
     let args: Record<string, unknown> = {};
@@ -387,6 +407,7 @@ export class TurnExecutor {
         if (!ficha || typeof ficha !== "object") {
           return { ok: false, error: "guardar_ficha: falta el objeto ficha" };
         }
+        if (effects) effects.tool_effects = true;
         return client.guardar_ficha(org_id, event.conversation.id, ficha as Record<string, unknown>);
       }
       case "mover_etapa": {
@@ -409,11 +430,13 @@ export class TurnExecutor {
             error: `mover_etapa: etapa "${stage_id}" no permitida (permitidas: ${allowed.map((s) => s.name).join(", ") || "ninguna"})`,
           };
         }
+        if (effects) effects.tool_effects = true;
         return client.mover_etapa(org_id, event.conversation.id, permitida.name);
       }
       case "escalar_humano": {
         const reason = typeof args["reason"] === "string" ? (args["reason"] as string) : null;
         if (!reason) return { ok: false, error: "escalar_humano: falta reason" };
+        if (effects) effects.tool_effects = true;
         return client.escalar_humano(org_id, event.conversation.id, reason);
       }
       case "consultar_disponibilidad": {
@@ -427,6 +450,7 @@ export class TurnExecutor {
         const slot = typeof args["slot"] === "string" ? (args["slot"] as string) : null;
         if (!slot) return { ok: false, error: "agendar_cita: falta slot" };
         const connector = typeof args["connector"] === "string" ? (args["connector"] as string) : undefined;
+        if (effects) effects.tool_effects = true;
         return client.agendar_cita(org_id, event.conversation.id, slot, connector);
       }
       default:
@@ -439,6 +463,7 @@ export class TurnExecutor {
     text: string,
     event: ConversationTurnReceived,
     correlation_id: string,
+    effects?: TurnSideEffects,
   ): Promise<DeliveryOutcome> {
     if (!this.bot_api) {
       // Development: no-op seco honesto (production 503 antes de llegar aquí).
@@ -471,6 +496,7 @@ export class TurnExecutor {
           signal: controller.signal,
         });
         if (response.ok) {
+          if (effects) effects.delivered = true;
           return {
             delivered: true,
             dropped: false,

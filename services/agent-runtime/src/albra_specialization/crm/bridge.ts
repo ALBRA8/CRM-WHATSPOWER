@@ -74,7 +74,7 @@ import {
   type ConversationTurnReceived,
   type CrmDispatchErrorCode,
 } from "./contracts.ts";
-import { TurnExecutor, build_turn_task, type BotApiConfig } from "./turn_executor.ts";
+import { TurnExecutor, build_turn_task, type BotApiConfig, type TurnSideEffects } from "./turn_executor.ts";
 import { register_crm_execution_result_route } from "./execution_result.ts";
 
 // ------------------------------------------------------------------ HMAC
@@ -636,15 +636,22 @@ export function register_crm_dispatch_route(
     const ctx: RunContext = context_manager.create_context(build_turn_task(event), opcionesContexto);
 
     /*
-     * 2026-12-15 — Turno abortado: 1 reintento antes de traspasar.
+     * 2026-12-15 — Turno abortado: 1 reintento antes de traspasar, SOLO si no
+     * hubo entrega ni efectos en el CRM.
      *
      * Diferencia con FR-022 (pedir un humano):
      *   · FR-022 = el cerebro PIDE el traspaso (motivo `cliente`) y antes manda
      *     su acuse al cliente; lo verifica el grupo `fr022` del selftest.
      *   · Aquí el turno FALLA por un error TRANSITORIO (timeout/red/5xx/429 del
-     *     proveedor o del CRM): se reintenta UNA vez con contexto nuevo; si el
-     *     reintento sale bien, el traspaso NO ocurre. Si vuelve a fallar, se
-     *     traspasa con motivo `error`.
+     *     proveedor o del CRM): se reintenta UNA vez con contexto nuevo ÚNICAMENTE
+     *     si el primer intento NO entregó ningún mensaje por `/api/bot/messages`
+     *     ni ejecutó herramientas con efecto (`guardar_ficha`, `mover_etapa`,
+     *     `escalar_humano`, `agendar_cita`). Si el reintento sale bien, el
+     *     traspaso NO ocurre.
+     *   · Si ya hubo entrega o efectos en el primer intento (o si el segundo
+     *     intento vuelve a fallar), NO se reintenta (evita duplicar la
+     *     respuesta al cliente o repetir efectos): se traspasa directamente a
+     *     humano con motivo `error`, sin generar otra respuesta.
      *   · El cliente NO recibe aviso automático en este camino (decisión
      *     pendiente del dueño). Tampoco es la red de seguridad del CRM
      *     (`sin_respuesta`), que actúa cuando el cerebro no contesta despachos.
@@ -652,8 +659,10 @@ export function register_crm_dispatch_route(
     const ejecutarTurno = (intento: number): Promise<unknown> => {
       const ctxTurno =
         intento === 1 ? ctx : context_manager.create_context(build_turn_task(event), opcionesContexto);
-      return executor.execute_turn(event, ctxTurno).catch(async (error) => {
-        if (intento < 2 && error_transitorio(error)) {
+      const efectos: TurnSideEffects = { delivered: false, tool_effects: false };
+      return executor.execute_turn(event, ctxTurno, efectos).catch(async (error) => {
+        const conEfectos = efectos.delivered || efectos.tool_effects;
+        if (intento < 2 && !conEfectos && error_transitorio(error)) {
           runtime.logger.warn("crm.turn_retry", {
             event_id: event.event_id,
             execution_id: ctxTurno.execution_id,
