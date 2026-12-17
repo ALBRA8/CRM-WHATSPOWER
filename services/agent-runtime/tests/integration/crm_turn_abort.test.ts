@@ -286,4 +286,53 @@ describe("turno abortado: traspaso a humano, sin mensaje inventado", () => {
     expect(h.fake.requests.filter((r) => r.method === "PUT" && r.path === "/api/bot/ficha")).toHaveLength(1);
     expect(delivered_messages(h.fake)).toHaveLength(0);
   });
+
+  it("(c) entrega ambigua: el CRM procesa el mensaje pero excede el timeout → 1 mensaje, 0 reintentos y traspaso con motivo `error`", async () => {
+    const prevTimeout = process.env.AGENT_CRM_TIMEOUT_MS;
+    process.env.AGENT_CRM_TIMEOUT_MS = "120";
+    const origFetch = globalThis.fetch;
+    const h = await make_harness();
+    creados.push(async () => {
+      vi.restoreAllMocks();
+      if (prevTimeout === undefined) delete process.env.AGENT_CRM_TIMEOUT_MS;
+      else process.env.AGENT_CRM_TIMEOUT_MS = prevTimeout;
+      await h.stop();
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/bot/messages") && (init?.method ?? "GET").toUpperCase() === "POST") {
+        // El CRM procesa el mensaje, pero la respuesta tarda más que el timeout del cliente.
+        await origFetch(input, { ...init, signal: undefined });
+        return await new Promise<Response>((_, reject) => {
+          const signal = init?.signal;
+          const abortar = () => {
+            const err = new Error("The operation was aborted");
+            err.name = "AbortError";
+            reject(err);
+          };
+          if (signal?.aborted) abortar();
+          else signal?.addEventListener("abort", abortar, { once: true });
+        });
+      }
+      return origFetch(input, init);
+    });
+
+    const ev = make_event();
+    const ack = await h.dispatch(ev);
+    expect(ack.status).toBe(200);
+    await h.bridge.pending_work();
+
+    let handoff: (typeof h.fake.requests)[number] | undefined;
+    const limite = Date.now() + 2_000;
+    while (Date.now() < limite) {
+      handoff = h.fake.requests.find((r) => r.method === "POST" && r.path === "/api/bot/handoff");
+      if (handoff) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(handoff).toBeDefined();
+    expect(handoff!.body).toMatchObject({ conversationId: ev.conversation.id, reason: "error" });
+    expect(delivered_messages(h.fake)).toHaveLength(1);
+    expect(h.warns().filter((w) => w.event === "crm.turn_retry")).toHaveLength(0);
+  });
 });

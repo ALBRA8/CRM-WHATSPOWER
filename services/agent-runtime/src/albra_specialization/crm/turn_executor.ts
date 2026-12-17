@@ -94,6 +94,8 @@ export interface TurnExecutorOptions {
  */
 export interface TurnSideEffects {
   delivered: boolean;
+  /** true antes del primer fetch a `/api/bot/messages` (cubre entrega ambigua por timeout). */
+  delivery_attempted: boolean;
   tool_effects: boolean;
 }
 
@@ -223,10 +225,13 @@ export class TurnExecutor {
   /**
    * 2026-12-14 — Qué pasa cuando un turno se ABORTA (proveedor LLM caído,
    * timeout, error inesperado): la conversación pasa a una persona con el
-   * motivo `error` del catálogo del CRM. El cliente NO recibe un mensaje
-   * inventado por el runtime; la bandeja saca la conversación de la IA y la
-   * deja «para humano», igual que hace el despacho del CRM cuando el cerebro
-   * no contesta. Idempotente en el CRM (solo escribe en la transición).
+   * motivo `error` del catálogo del CRM.
+   *
+   * Decisión del dueño (2026-12-16): si un turno falla, el cliente queda en
+   * silencio hasta que responda un humano; la bandeja saca la conversación de
+   * la IA y la deja «para humano», igual que hace el despacho del CRM cuando
+   * el cerebro no contesta. El aviso automático por nicho queda como ampliación
+   * futura (no implementado). Idempotente en el CRM (solo escribe en la transición).
    */
   async handoff_por_fallo(
     event: ConversationTurnReceived,
@@ -478,6 +483,10 @@ export class TurnExecutor {
     });
     const timeout_ms = crm_timeout_ms(this.bot_api.timeout_ms);
     let last_error = "unknown_error";
+    // Marcar ANTES del primer fetch a `/api/bot/messages`: si se aborta por
+    // timeout tras haberlo procesado el CRM, la entrega es ambigua y no debe
+    // reintentarse el turno (evita duplicar el mensaje al cliente).
+    if (effects) effects.delivery_attempted = true;
 
     for (let attempt = 1; attempt <= this.max_attempts; attempt++) {
       const controller = new AbortController();
@@ -561,6 +570,9 @@ export class TurnExecutor {
             elapsed_ms: Date.now() - iniciado,
             timeout_ms,
           });
+          // Entrega ambigua: el CRM pudo haber procesado el POST antes del
+          // timeout; no reintentar el envío ni el turno, abortar hacia handoff.
+          throw new Error("bot_api_timeout");
         }
         // reintenta
       } finally {
