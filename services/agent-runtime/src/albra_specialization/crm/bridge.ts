@@ -637,31 +637,40 @@ export function register_crm_dispatch_route(
 
     /*
      * 2026-12-15 — Turno abortado: 1 reintento antes de traspasar, SOLO si no
-     * hubo entrega ni efectos en el CRM.
+     * hubo entrega, intento de entrega ni efectos en el CRM.
      *
      * Diferencia con FR-022 (pedir un humano):
      *   · FR-022 = el cerebro PIDE el traspaso (motivo `cliente`) y antes manda
      *     su acuse al cliente; lo verifica el grupo `fr022` del selftest.
      *   · Aquí el turno FALLA por un error TRANSITORIO (timeout/red/5xx/429 del
      *     proveedor o del CRM): se reintenta UNA vez con contexto nuevo ÚNICAMENTE
-     *     si el primer intento NO entregó ningún mensaje por `/api/bot/messages`
-     *     ni ejecutó herramientas con efecto (`guardar_ficha`, `mover_etapa`,
+     *     si el primer intento NO entregó ni intentó entregar un mensaje por
+     *     `/api/bot/messages` (`delivered` / `delivery_attempted`) ni ejecutó
+     *     herramientas con efecto (`guardar_ficha`, `mover_etapa`,
      *     `escalar_humano`, `agendar_cita`). Si el reintento sale bien, el
      *     traspaso NO ocurre.
-     *   · Si ya hubo entrega o efectos en el primer intento (o si el segundo
-     *     intento vuelve a fallar), NO se reintenta (evita duplicar la
-     *     respuesta al cliente o repetir efectos): se traspasa directamente a
-     *     humano con motivo `error`, sin generar otra respuesta.
-     *   · El cliente NO recibe aviso automático en este camino (decisión
-     *     pendiente del dueño). Tampoco es la red de seguridad del CRM
-     *     (`sin_respuesta`), que actúa cuando el cerebro no contesta despachos.
+     *   · Si ya hubo entrega, intento de entrega (entrega ambigua por timeout)
+     *     o efectos en el primer intento (o si el segundo intento vuelve a
+     *     fallar), NO se reintenta (evita duplicar la respuesta al cliente o
+     *     repetir efectos): se traspasa directamente a humano con motivo
+     *     `error`, sin generar otra respuesta.
+     *   · Decisión del dueño (2026-12-16): si un turno falla, el cliente queda
+     *     en silencio hasta que responda un humano; el aviso automático por
+     *     nicho queda como ampliación futura (no implementado). Tampoco es la
+     *     red de seguridad del CRM (`sin_respuesta`), que actúa cuando el
+     *     cerebro no contesta despachos.
      */
     const ejecutarTurno = (intento: number): Promise<unknown> => {
       const ctxTurno =
         intento === 1 ? ctx : context_manager.create_context(build_turn_task(event), opcionesContexto);
-      const efectos: TurnSideEffects = { delivered: false, tool_effects: false };
+      const efectos: TurnSideEffects = {
+        delivered: false,
+        delivery_attempted: false,
+        tool_effects: false,
+      };
       return executor.execute_turn(event, ctxTurno, efectos).catch(async (error) => {
-        const conEfectos = efectos.delivered || efectos.tool_effects;
+        const conEfectos =
+          efectos.delivered || efectos.delivery_attempted || efectos.tool_effects;
         if (intento < 2 && !conEfectos && error_transitorio(error)) {
           runtime.logger.warn("crm.turn_retry", {
             event_id: event.event_id,
