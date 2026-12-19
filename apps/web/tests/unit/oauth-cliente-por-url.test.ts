@@ -11,7 +11,7 @@ import { direccionPublica } from "@/server/integrations/oauth/red";
 
 /**
  * oauth-cliente-por-url.test.ts — client_id por URL (Client ID Metadata
- * Document), puerto del test de vocero-crm 2.12.2 (MIT, kevinrivm) sobre
+ * Document), puerto del test de WhatsPower 2.12.2 (MIT, kevinrivm) sobre
  * nuestra estructura `integrations/oauth`.
  */
 

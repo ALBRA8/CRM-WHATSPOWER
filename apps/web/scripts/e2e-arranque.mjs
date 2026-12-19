@@ -46,7 +46,8 @@ mocks de WhatsApp y del proveedor de IA, sin BRAIN_HEALTH_URL— y corre el
 self-test E2E. Las opciones se pasan tal cual al selftest:
 
   --lista          imprime los grupos, su memoria estimada y la secuencia recomendada
-  --solo <grupo>   corre solo ese grupo (varios: --solo a,b)
+  --solo <grupo>   corre solo ese grupo (varios: --solo a,b). Nota: "base" NO es
+                   un grupo de --solo; la preparación base corre automáticamente.
   --desde <grupo>  corre desde ese grupo hasta el final
   sin opciones     corre TODOS los grupos
 

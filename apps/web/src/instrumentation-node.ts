@@ -153,3 +153,19 @@ export function resumeWebhooks(): void {
   iniciarBarrido();
   void barrido();
 }
+
+/**
+ * 008 — Reanuda los adjuntos entrantes que quedaron en `pending` si el proceso
+ * se reinició durante la descarga in-process.
+ */
+export async function resumeMedia(): Promise<void> {
+  try {
+    const { resumePendingMedia } = await import("@/server/channels/whatsapp/media");
+    const recovered = await resumePendingMedia();
+    if (recovered > 0) {
+      console.log(`[boot] ${recovered} adjunto(s) entrante(s) pendiente(s) recuperado(s)`);
+    }
+  } catch (err) {
+    console.error("[boot] reanudación de adjuntos pendientes falló:", err);
+  }
+}

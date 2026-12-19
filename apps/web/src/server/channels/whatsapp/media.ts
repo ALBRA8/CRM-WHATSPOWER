@@ -299,6 +299,30 @@ export async function leerAdjunto(
   }
 }
 
+/**
+ * 008 — Reanuda al arranque los adjuntos entrantes cuya descarga in-process
+ * quedó interrumpida por un reinicio (`fetchStatus === "pending"`). Sin esto,
+ * quedarían esperando hasta que alguien abra el adjunto (cuando la URL de Meta
+ * ya pudo expirar).
+ */
+export async function resumePendingMedia(limit = 50): Promise<number> {
+  const db = getDb();
+  const pending = await db
+    .select({
+      id: schema.mediaAsset.id,
+      organizationId: schema.mediaAsset.organizationId,
+    })
+    .from(schema.mediaAsset)
+    .where(eq(schema.mediaAsset.fetchStatus, "pending"))
+    .limit(limit);
+  let recovered = 0;
+  for (const row of pending) {
+    const asset = await ensureAssetAvailable(row.organizationId, row.id).catch(() => null);
+    if (asset?.fetchStatus === "available") recovered++;
+  }
+  return recovered;
+}
+
 /* ---------- Subida a Graph (salientes) ---------- */
 
 /**
