@@ -1373,7 +1373,7 @@ async function coexistenceGrupo() {
         (m) => m.media?.caption === "foto de mi negocio" && m.media?.fetchStatus === "available"
       );
     },
-    30000,
+    60000,
     500
   );
   const msgs6 = (await api(`/api/conversations/${conv008.id}/messages`)).json?.messages ?? [];
@@ -2487,7 +2487,11 @@ async function agendaChecks() {
   );
 
   // Camino feliz: 201 EXACTO, no 200.
-  const elegido = slotsA[0].startUtc;
+  // Elegimos un hueco con al menos 5 minutos de margen para que no expire
+  // mientras Next.js dev compila rutas en frío antes de reprogramar.
+  const slotElegido =
+    slotsA.find((s) => Date.parse(s.startUtc) - Date.now() > 5 * 60_000) ?? slotsA[0];
+  const elegido = slotElegido.startUtc;
   const creada = await bot("/api/bot/bookings", {
     method: "POST",
     body: JSON.stringify({ conversationId: convA.id, startUtc: elegido }),
@@ -2539,9 +2543,9 @@ async function agendaChecks() {
     "…con la etiqueta del día en palabras, en la zona del negocio",
     ctxConCita.json?.booking?.timezone === "America/Mexico_City" &&
       typeof proxima?.label === "string" &&
-      proxima.label.endsWith(`, ${slotsA[0].time}`) &&
-      proxima.label.length > `, ${slotsA[0].time}`.length + 8,
-    `label=${JSON.stringify(proxima?.label)} time=${slotsA[0].time}`
+      proxima.label.endsWith(`, ${slotElegido.time}`) &&
+      proxima.label.length > `, ${slotElegido.time}`.length + 8,
+    `label=${JSON.stringify(proxima?.label)} time=${slotElegido.time}`
   );
   ok(
     "…y con el enlace que se le dio al cliente",
@@ -2605,7 +2609,9 @@ async function agendaChecks() {
   const ofertaMover = await bot(
     `/api/bot/availability?conversationId=${convA.id}&limit=12&perDay=3&days=5`
   );
-  const destino = (ofertaMover.json?.slots ?? [])[0];
+  const slotsMover = ofertaMover.json?.slots ?? [];
+  const destino =
+    slotsMover.find((s) => Date.parse(s.startUtc) - Date.now() > 5 * 60_000) ?? slotsMover[0];
   if (destino) {
     const movida = await bot("/api/bot/bookings", {
       method: "PATCH",
