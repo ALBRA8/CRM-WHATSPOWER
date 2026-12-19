@@ -10,7 +10,7 @@
  *  3. El grafo de imports entre dominios es EXACTAMENTE el congelado (sin
  *     aristas nuevas ni desaparecidas sin revisión).
  *  4. No hay ciclos de archivo NUEVOS: los 2 conocidos (1 ciclo real de valores
- *     heredado de VOCERO en conversations/inbox y 1 benigno de solo-tipos en
+ *     heredado de WhatsPower en conversations/inbox y 1 benigno de solo-tipos en
  *     integrations/mcp) son los únicos permitidos y están documentados.
  *  5. Las 13 rutas bot congeladas en packages/contracts existen como archivos
  *     de ruta en apps/web (el contrato versionado se respeta).
@@ -280,7 +280,7 @@ describe("fronteras: grafo de dependencias entre dominios", () => {
 describe("fronteras: ciclos de import entre archivos", () => {
   const { ciclosValor, ciclosFuente } = grafoEntreDominios();
 
-  it("en RUNTIME (imports reales) el único ciclo es el heredado de VOCERO en conversations/inbox (documentado, pendiente de refactor futuro)", () => {
+  it("en RUNTIME (imports reales) el único ciclo es el heredado de WhatsPower en conversations/inbox (documentado, pendiente de refactor futuro)", () => {
     expect(ciclosValor.length).toBe(1);
     const ciclo = ciclosValor[0] ?? [];
     const rutas = ciclo.map((f) => rel(f)).join(" -> ");

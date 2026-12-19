@@ -54,6 +54,11 @@ pnpm build       # construcción de paquetes y de apps/web
 
 Infraestructura local (PostgreSQL 16 para desarrollo): `pnpm infra:up`.
 
+### Self-test E2E (`pnpm e2e:arranque`)
+
+- `pnpm e2e:arranque --lista` muestra los grupos válidos para `--solo <grupo>` (`bsuid`, `bot-api`, `fr022`, `coexistence`, `botones`, `agenda`, `atribucion`, `anuncio`, `r11`).
+- **`"base"` no es un grupo de `--solo`**: la preparación base (organización, usuario y datos iniciales) corre automáticamente antes de cualquier grupo o en la corrida completa (`pnpm e2e:arranque`).
+
 ## Despliegue por cliente (`ALLOW_SIGNUP` y organización única)
 
 - En instalaciones por cliente (una instancia = un negocio), **`ALLOW_SIGNUP` debe permanecer en `false` (apagada)** tras el primer registro del propietario.

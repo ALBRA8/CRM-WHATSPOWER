@@ -9,7 +9,7 @@ dist/
 .turbo/
 *.tsbuildinfo
 
-# Artefactos locales de VOCERO (scripts empaquetados)
+# Artefactos locales de WhatsPower (scripts empaquetados)
 .tmp-*.mjs
 
 # Entornos y secretos — jamás en el repo
